@@ -272,3 +272,124 @@ struct led_operations *get_board_led_opr(void)
 	return &board_led_opr;
 }
 ```
+
+## 分离LED引脚与控制
+对于之前的代码，想要修改控制的LED引脚必须修改板级信息文件，led的控制与引脚信息密不可分，对于团队协作的项目，需要懂得LED的控制方法，寄存器操作才能完成修改，这不符合之前所说的分离思想，因此引入`led_resource`结构体，利用`led_resource`结构体来实现控制代码与引脚信息的分离。
+
+### LED_RESOURCE结构体声明 `led_resource`
+```c
+#ifndef _LED_RESOURCE_H
+#define _LED_RESOURCE_H
+
+//便于计算的宏定义
+#define GROUP(x) x >> 16
+#define PIN(x) (x&0xffff)
+#define GROUP_PIN(g,p) ((g<<16) | (p))
+
+/*GPIO3_0*/
+/* Ibit[31:16] = group*/
+/* Ibit[15:0]  = pin*/
+struct led_resource  
+{
+    int pin;    //存储引脚信息
+};
+struct led_resource *get_led_resource(void);   //传递结构体指针
+#endif
+```
+
+### 板级信息 `chip_demo_gpio`
+这里只是demo，具体控制代码根据不同的gpio和芯片替换掉case中的内容
+```c
+#include <linux/module.h>
+#include <linux/fs.h>
+#include <linux/errno.h>
+#include <linux/miscdevice.h>
+#include <linux/kernel.h>
+#include <linux/major.h>
+#include <linux/mutex.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/stat.h>
+#include <linux/init.h>
+#include <linux/device.h>
+#include <linux/tty.h>
+#include <linux/kmod.h>
+#include <linux/gfp.h>
+#include "led_opr.h"
+#include "led_resource.h"
+
+static struct led_resource *led_rsc;
+static int board_demo_led_init(int which)
+{
+    if(!led_rsc)
+    {
+        led_rsc = get_led_resource();
+    }
+
+    printk("init gpio:group %d,pin %d\n",GROUP(led_rsc->pin),PIN(led_rsc->pin));
+    switch(GROUP(led_rsc->pin))
+    {
+        case 0:
+        {
+            printk("init pin of group 0 ...\n");
+            break;
+        }
+        case 1:
+        {
+            printk("init pin of group 1 ...\n");
+            break;
+        }
+        case 2:
+        {
+            printk("init pin of group 2 ...\n");
+            break;
+        }
+        case 3:
+        {
+            printk("init pin of group 3 ...\n");
+            break;
+        }
+    }
+    return 0;
+}
+
+static int board_demo_led_ctl(int which,char status)
+{
+    printk("set led %s:group %d,pin %d\n",status ? "on" : "off",GROUP(led_rsc->pin),PIN(led_rsc->pin));
+
+    switch(GROUP(led_rsc->pin))
+    {
+        case 0:
+        {
+            printk("set pin of group 0...\n");
+            break;
+        }
+        case 1:
+        {
+            printk("set pin of group 1...\n");
+            break;
+        }
+        case 2:
+        {
+            printk("set pin of group 2...\n");
+            break;
+        }
+        case 3:
+        {
+            printk("set pin of group 3...\n");
+            break;
+        }
+    }
+        return 0;
+}
+
+static struct led_operations board_demo_led_opr = {
+        .init = board_demo_led_init,
+        .ctl  = board_demo_led_ctl,
+};
+
+struct led_operations *get_board_led_opr(void)
+{
+        return &board_demo_led_opr;
+}
+```
