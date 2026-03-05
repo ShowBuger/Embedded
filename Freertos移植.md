@@ -48,10 +48,10 @@ portable文件夹中包含了各种编译软件所需要的文件和内存管理
 
 在FreeRTOSConfig.h中添加
 
-```
-#define xPortPendSVHandler PendSV_Handler      #任务切换
-#define xPortSVCHandler SVC_Handler            #启动第一个任务
-#define xPortSysTickHandler SysTick_Handler    #系统节拍时钟
+```c
+#define xPortPendSVHandler PendSV_Handler      //任务切换
+#define xPortSVCHandler SVC_Handler            //启动第一个任务
+#define xPortSysTickHandler SysTick_Handler    //系统节拍时钟
 ```
 
 将freertos的中断处理函数映射到STM32标准中断处理函数名
