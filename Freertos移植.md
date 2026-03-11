@@ -50,7 +50,7 @@ portable文件夹中包含了各种编译软件所需要的文件和内存管理
 
 ```c
 #define xPortPendSVHandler PendSV_Handler      //任务切换
-#define xPortSVCHandler SVC_Handler            //启动第一个任务
+#define vPortSVCHandler SVC_Handler            //启动第一个任务
 #define xPortSysTickHandler SysTick_Handler    //系统节拍时钟
 ```
 
@@ -60,7 +60,22 @@ portable文件夹中包含了各种编译软件所需要的文件和内存管理
 
 ### 创建任务
 
+```c
+//主函数
+int main(void)
+{ 
+  systemInit(); //Hardware initialization //硬件初始化
+	
+	//Create the start task //创建开始任务
+	xTaskCreate((TaskFunction_t )start_task, 
+	               (const char*)"start_task",            
+	               (uint16_t)START_STK_SIZE,
+                   (void*)NULL(UBaseType_t)START_TASK_PRIO,
+                   (TaskHandle_t*)&StartTask_Handler));    			
+	vTaskStartScheduler();  //Enables task scheduling //开启任务调度						
+}
 
+```
 
 
 
