@@ -6,43 +6,43 @@
 [FreeRTOS Real Time Kernel (RTOS) - Browse /FreeRTOS at SourceForge.net](https://sourceforge.net/projects/freertos/files/FreeRTOS/)
 
 ### 解压
-![[file-20260226153619197 1.png]]
+![[file-20260311160216312.png]]
 
 
 包含上述文件，其中include是头文件
-![[file-20260226153619197.png]]
+![[file-20260311160216302.png]]
 portable文件夹中包含了各种编译软件所需要的文件和内存管理文件(根据所使用的编译工具选择)
 
 ### 准备操作（以Keil为例）
 
 将portable中不需要的文件删除
 
-![[file-20260226153619196.png]]
+![[file-20260311160216330.png]]
 从keil_demo中拷贝FreeRTOSConfig到include文件夹
 
-![[file-20260226153619196 1.png]]
+![[file-20260311160216336.png]]
 
 将所需要的文件放入一个文件夹中并置于工程目录下
 
-![[file-20260226153619193 1.png]]
+![[file-20260311160216453.png]]
 ### Keil中操作
 
 创建两个新的文件夹并添加源文件
 
-![[file-20260226153619195 1.png]]
+![[file-20260311160216366.png]]
 
 
-![[file-20260226153619193.png]]
-![[file-20260226153619195.png]]
+![[file-20260311160216438.png]]
+![[file-20260311160216349.png]]
 其中port.c要选择mcu对应内核的版本
 
 添加头文件路径
 
-![[file-20260226153619192.png]]
+![[file-20260311160216464.png]]
 
 选择了正确的移植文件后，编译程序不会报错
 
-![[file-20260226153619173.png]]
+![[file-20260311160216477.png]]
 
 ### 移植函数
 
