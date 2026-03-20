@@ -267,3 +267,42 @@ public:
     }
 };
 ```
+
+
+## 59螺旋矩阵Ⅱ
+![[file-20260317101612583.png]]
+
+没有算法，模拟旋转，主要是要注意边界，每次都取一样的边界条件，循环就会变得简单
+```cpp
+class Solution {
+public:
+    vector<vector<int>> generateMatrix(int n) {
+        vector<vector<int>> ans(n, vector<int>(n, 0));
+        int count = 1;
+        for (int i = 0; i < n/2; i++) //
+        {
+            for (int j = i; j < n - i - 1; j++) // 从左往右 不包含右边界
+            {
+                ans[i][j] = count++;
+            }
+            for (int j = i; j < n - i - 1; j++) // 从上到下，不包含下边界
+            {
+                ans[j][n - i - 1] = count++;
+            }
+            for (int j = n - i - 1; j > i; j--) // 从右到左，不包含左边界
+            {
+                ans[n - i - 1][j] = count++;
+            }
+            for (int j = n - i - 1; j > i; j--) // 从下到上，不包含上边界
+            {
+                ans[j][i] = count++;
+            }
+        }
+        if (count == n * n) {
+            ans[n / 2][n / 2] = count++;
+        }
+        return ans;
+    }
+};
+```
+
