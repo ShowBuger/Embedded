@@ -306,3 +306,143 @@ public:
 };
 ```
 
+## 151.反转字符串中的单词
+
+
+给你一个字符串 `s` ，请你反转字符串中 **单词** 的顺序。
+
+**单词** 是由非空格字符组成的字符串。`s` 中使用至少一个空格将字符串中的 **单词** 分隔开。
+
+返回 **单词** 顺序颠倒且 **单词** 之间用单个空格连接的结果字符串。
+
+**注意：输入字符串 `s`中可能会存在前导空格、尾随空格或者单词间的多个空格。返回的结果字符串中，单词间应当仅用单个空格分隔，且不包含任何额外的空格。**
+
+**示例 1：**
+
+	输入：s = "the sky is blue"
+	输出："blue is sky the"
+
+**示例 2：**
+
+	输入：s = "  hello world  "
+	输出："world hello"
+	解释：反转后的字符串中不能存在前导空格和尾随空格。
+
+**示例 3：**
+
+	输入：s = "a good   example"
+	输出："example good a"
+	解释：如果两个单词间有多余的空格，反转后的字符串需要将单词间的空格减少到仅有一个。
+
+
+
+### 解题思路
+这道题目应该包含三个步骤
+* 删除多余空格
+* 倒序整个字符串
+* 对逐个单词进行倒序
+
+其中后两步操作本质都是倒序，所以可以实现一个倒序字符串子串的函数统一完成。
+第一步中应该对三种不同的空格进行检查，分别删除，但是这里使用erase套循环的话时间复杂度会比较高，所以可以采用双指针法，原地修改，最后再缩小字符串。
+
+```cpp
+    void erase_space(string& s){
+	    int slowIndex = 0,fastIndex = 0;
+        while(s.size() > 0 && fastIndex < s.size() && s[fastIndex] == ' '){
+            fastIndex++;
+        }  //删除前导空格
+        for(;fastIndex < s.size();fastIndex++)
+        {
+            if(fastIndex > 1 && s[fastIndex - 1] == s[fastIndex] && s[fastIndex] == ' ')
+            {
+                continue;
+            }
+            else
+            {
+                s[slowIndex++] = s[fastIndex];
+            }
+        }//删除中间多余空格
+        if(slowIndex - 1 > 0 && s[slowIndex - 1] == ' '){
+            s.resize(slowIndex-1);
+        }  //删除末尾空格
+        else
+        {
+            s.resize(slowIndex);
+        }    //重新设置字符串大小
+    }
+```
+
+或者可以参考27.移除元素的方法 遇到非空格判断是否是需要插入空格（第一个单词前不插）
+```cpp
+    void erase_space(string& s){
+        int slow = 0;
+        for(int i = 0 ; i < s.size();i++)
+        {
+            if(s[i] != ' '){
+                if(slow != 0) s[slow++] = ' ';
+                while(i<s.size() && s[i]!=' ')
+                {
+                    s[slow++] = s[i++];
+                }
+            }
+        }
+        s.resize(slow);
+    }
+```
+
+反转字符串比较容易实现
+
+```cpp
+void reverse(string& s, int start, int end) {
+	for (int i = start, j = end; i < j; i++, j--) {
+		swap(s[i], s[j]);
+	 }
+}
+```
+
+
+## LCR 182.动态口令
+
+某公司门禁密码使用动态口令技术。初始密码为字符串 `password`，密码更新均遵循以下步骤：
+
+- 设定一个正整数目标值 `target`
+- 将 `password` 前 `target` 个字符按原顺序移动至字符串末尾
+
+请返回更新后的密码字符串。
+
+**示例 1：**
+
+	输入: password = "s3cur1tyC0d3", target = 4
+	输出: "r1tyC0d3s3cu"
+
+**示例 2**
+
+	输入: password = "lrloseumgh", target = 6
+	输出:"umghlrlose"
+
+
+### 解题思路
+这道题目在不申请额外空间的情况下想实现字符串的旋转，就只能利用翻转字符串来实现
+经过3次翻转即可实现字符串左旋操作
+```cpp
+class Solution {
+public:
+    string dynamicPassword(string password, int target) {
+        int left;
+        int right;
+        for(left = 0,right = target-1; left<right;left++,right--)
+        {
+            swap(password[left],password[right]);
+        }  //翻转前target
+        for(left = target,right = password.size()-1; left<right;left++,right--)
+        {
+            swap(password[left],password[right]);
+        }  //翻转剩余字符
+        for(left = 0,right = password.size()-1; left<right;left++,right--)
+        {
+            swap(password[left],password[right]);
+        }   //全部翻转
+        return password;
+    }
+};
+```
