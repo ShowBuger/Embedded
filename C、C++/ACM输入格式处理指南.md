@@ -204,35 +204,6 @@ int main() {
 }
 ```
 
-### C 处理
-```c
-#include <stdio.h>
-#include <string.h>
-
-int main() {
-    char buf[10240];
-    scanf("%s", buf);
-
-    int arr[10000], cnt = 0;
-    int i = 1;  // 跳过 '['
-
-    while (buf[i] != ']' && buf[i] != '\0') {
-        if (buf[i] == ',') { i++; continue; }
-
-        int sign = 1, num = 0;
-        if (buf[i] == '-') { sign = -1; i++; }
-        while (buf[i] >= '0' && buf[i] <= '9') {
-            num = num * 10 + (buf[i] - '0');
-            i++;
-        }
-        arr[cnt++] = sign * num;
-    }
-
-    for (int j = 0; j < cnt; j++) printf("%d ", arr[j]);
-    return 0;
-}
-```
-
 ---
 
 ## 5. 字符串
