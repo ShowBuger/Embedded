@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>快速排序动画演示</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 800px;
+    margin: 40px auto;
+    padding: 20px;
+    background: #fafaf7;
+    color: #2c2c2a;
+    line-height: 1.6;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 500;
+    margin-bottom: 8px;
+  }
+  .subtitle {
+    color: #5f5e5a;
+    font-size: 14px;
+    margin-bottom: 24px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+  }
+  button {
+    padding: 6px 14px;
+    font-size: 14px;
+    background: transparent;
+    border: 0.5px solid rgba(0,0,0,0.3);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-family: inherit;
+    color: #2c2c2a;
+  }
+  button:hover:not(:disabled) {
+    background: #f1efe8;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .step-info {
+    font-size: 13px;
+    color: #5f5e5a;
+    margin-left: auto;
+  }
+  .val-display {
+    font-size: 14px;
+    color: #5f5e5a;
+    margin-bottom: 0.5rem;
+  }
+  .val-display strong {
+    color: #2c2c2a;
+    font-weight: 500;
+  }
+  #array-display {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+  }
+  .legend {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 1rem;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .legend-box {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+  #description {
+    padding: 12px 14px;
+    background: #f1efe8;
+    border-radius: 8px;
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 80px;
+  }
+  .array-cell {
+    width: 48px;
+    height: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: 500;
+    position: relative;
+  }
+  .cell-idx {
+    font-size: 10px;
+    color: #888780;
+    font-weight: 400;
+    margin-bottom: 2px;
+  }
+  .cell-pointer {
+    position: absolute;
+    bottom: -18px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .code-block {
+    background: #2c2c2a;
+    color: #f1efe8;
+    padding: 16px;
+    border-radius: 8px;
+    font-family: "SF Mono", Monaco, Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-x: auto;
+    margin: 20px 0;
+  }
+  .explanation {
+    margin-top: 32px;
+  }
+  .explanation h2 {
+    font-size: 18px;
+    font-weight: 500;
+    margin: 24px 0 12px;
+  }
+  .explanation p {
+    margin: 8px 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>快速排序动画演示</h1>
+<p class="subtitle">挖坑填数法：一次 partition 过程，示例数组 [3, 1, 4, 1, 5, 9, 2, 6]</p>
+
+<div class="controls">
+  <button id="prev-btn">← 上一步</button>
+  <button id="next-btn">下一步 →</button>
+  <button id="reset-btn">重置</button>
+  <span class="step-info" id="step-info">步骤 0 / 0</span>
+</div>
+
+<div class="val-display">
+  基准值 val = <strong id="val-display">3</strong>
+</div>
+
+<div id="array-display"></div>
+
+<div class="legend">
+  <div class="legend-item">
+    <span class="legend-box" style="background: #F4C0D1;"></span>
+    <span>l 指针</span>
+  </div>
+  <div class="legend-item">
+    <span class="legend-box" style="background: #B5D4F4;"></span>
+    <span>r 指针</span>
+  </div>
+  <div class="legend-item">
+    <span class="legend-box" style="background: #D3D1C7; border: 1px dashed #888780;"></span>
+    <span>坑位（待填）</span>
+  </div>
+  <div class="legend-item">
+    <span class="legend-box" style="background: #C0DD97;"></span>
+    <span>基准值最终位置</span>
+  </div>
+</div>
+
+<div id="description"></div>
+
+<div class="explanation">
+  <h2>核心代码</h2>
+  <div class="code-block">void quick_sort(vector&lt;int&gt;&amp; nums, int begin, int end) {
+    if (begin &gt; end) return;
+    int l = begin, r = end;
+    int val = nums[l];   // 取出基准值，nums[l] 成为坑
+    while (l &lt; r) {
+        while (l &lt; r &amp;&amp; nums[r] &gt; val) r--;
+        if (l &lt; r) { nums[l] = nums[r]; l++; }  // 填左坑
+        while (l &lt; r &amp;&amp; nums[l] &lt; val) l++;
+        if (l &lt; r) { nums[r] = nums[l]; r--; }  // 填右坑
+    }
+    nums[l] = val;  // 循环结束，l==r，这里是最后的坑
+    quick_sort(nums, begin, l - 1);
+    quick_sort(nums, l + 1, end);
+}</div>
+
+  <h2>为什么最后 l 位置不会覆盖数据？</h2>
+  <p>关键在于<strong>每次填坑后，原来的坑就被填上了，新的位置成为新坑</strong>。任何时刻数组中<strong>有且只有一个坑</strong>，而且这个坑就是 l 或 r 所指的位置。</p>
+  <p>具体追踪坑的位置：</p>
+  <p>1. 初始：val = nums[0] 被取出 → 位置 0 是坑（坑在 l）</p>
+  <p>2. 填左坑 nums[l] = nums[r]，l++ → 位置 r 变成新坑（坑在 r）</p>
+  <p>3. 填右坑 nums[r] = nums[l]，r-- → 位置 l 变成新坑（坑在 l）</p>
+  <p>4. 重复 2、3...</p>
+  <p><strong>循环结束时 l == r</strong>，此时这个位置既是坑也是 l==r。nums[l] = val 就是把基准值填到这个坑里，没有覆盖任何有效数据，因为坑里本来就是空的（逻辑上）。</p>
+  <p>这就是算法正确的核心：<strong>坑始终跟着指针走</strong>，l 和 r 相遇的时候，相遇点就是那个唯一的空坑，正好是基准值的最终位置。</p>
+</div>
+
+<script>
+(function() {
+  const steps = [
+    {
+      arr: [null, 1, 4, 1, 5, 9, 2, 6],
+      l: 0, r: 7,
+      desc: "初始状态：基准值 val = 3 被取出，位置 0 成为坑位。l = 0, r = 7。"
+    },
+    {
+      arr: [null, 1, 4, 1, 5, 9, 2, 6],
+      l: 0, r: 6,
+      desc: "r 从右往左找 ≤ 3 的数：nums[7]=6 > 3，r--。现在 r = 6，nums[6]=2 ≤ 3，停下。"
+    },
+    {
+      arr: [2, 1, 4, 1, 5, 9, null, 6],
+      l: 1, r: 6,
+      desc: "把 nums[6]=2 填到左边的坑 nums[0]，l++。现在 l = 1，位置 6 成为新坑位。"
+    },
+    {
+      arr: [2, 1, 4, 1, 5, 9, null, 6],
+      l: 2, r: 6,
+      desc: "l 从左往右找 ≥ 3 的数：nums[1]=1 < 3，l++。现在 l = 2，nums[2]=4 ≥ 3，停下。"
+    },
+    {
+      arr: [2, 1, null, 1, 5, 9, 4, 6],
+      l: 2, r: 5,
+      desc: "把 nums[2]=4 填到右边的坑 nums[6]，r--。现在 r = 5，位置 2 成为新坑位。"
+    },
+    {
+      arr: [2, 1, null, 1, 5, 9, 4, 6],
+      l: 2, r: 3,
+      desc: "r 继续往左找 ≤ 3 的数：nums[5]=9 > 3，r--；nums[4]=5 > 3，r--。现在 r = 3，nums[3]=1 ≤ 3，停下。"
+    },
+    {
+      arr: [2, 1, 1, null, 5, 9, 4, 6],
+      l: 3, r: 3,
+      desc: "把 nums[3]=1 填到左边的坑 nums[2]，l++。现在 l = 3，r = 3，两者相遇，循环结束。"
+    },
+    {
+      arr: [2, 1, 1, 3, 5, 9, 4, 6],
+      l: 3, r: 3,
+      finalFill: true,
+      desc: "循环结束时 l = r = 3，这个位置既是最后的坑，也是基准值的最终位置。把 val = 3 填回去，完成 partition。左边 [2,1,1] 都 ≤ 3，右边 [5,9,4,6] 都 ≥ 3。"
+    }
+  ];
+
+  let currentStep = 0;
+
+  function render() {
+    const step = steps[currentStep];
+    const arrEl = document.getElementById("array-display");
+    arrEl.innerHTML = "";
+
+    step.arr.forEach((num, idx) => {
+      const box = document.createElement("div");
+      box.className = "array-cell";
+
+      const isHole = num === null;
+      const isL = idx === step.l;
+      const isR = idx === step.r;
+
+      let bg = "#ffffff";
+      let border = "0.5px solid rgba(0,0,0,0.15)";
+      let color = "#2c2c2a";
+
+      if (isHole) {
+        bg = "#F1EFE8";
+        border = "1px dashed #888780";
+        color = "#5F5E5A";
+      }
+
+      if (step.finalFill && idx === step.l) {
+        bg = "#C0DD97";
+        border = "0.5px solid #3B6D11";
+        color = "#173404";
+      } else if (isL && isR && !step.finalFill) {
+        bg = "linear-gradient(90deg, #F4C0D1 50%, #B5D4F4 50%)";
+        border = "0.5px solid rgba(0,0,0,0.3)";
+      } else if (isL) {
+        bg = "#F4C0D1";
+        border = "0.5px solid #993556";
+        color = "#4B1528";
+      } else if (isR) {
+        bg = "#B5D4F4";
+        border = "0.5px solid #185FA5";
+        color = "#042C53";
+      }
+
+      box.style.background = bg;
+      box.style.border = border;
+      box.style.color = color;
+
+      const idxLabel = document.createElement("div");
+      idxLabel.className = "cell-idx";
+      idxLabel.textContent = idx;
+
+      const valLabel = document.createElement("div");
+      valLabel.textContent = isHole ? "_" : num;
+
+      const pointerLabel = document.createElement("div");
+      pointerLabel.className = "cell-pointer";
+      if (isL && isR) {
+        pointerLabel.textContent = "l=r";
+        pointerLabel.style.color = "#72243E";
+      } else if (isL) {
+        pointerLabel.textContent = "l";
+        pointerLabel.style.color = "#993556";
+      } else if (isR) {
+        pointerLabel.textContent = "r";
+        pointerLabel.style.color = "#185FA5";
+      }
+
+      box.appendChild(idxLabel);
+      box.appendChild(valLabel);
+      box.appendChild(pointerLabel);
+      arrEl.appendChild(box);
+    });
+
+    document.getElementById("description").textContent = step.desc;
+    document.getElementById("step-info").textContent = "步骤 " + (currentStep + 1) + " / " + steps.length;
+    document.getElementById("prev-btn").disabled = currentStep === 0;
+    document.getElementById("next-btn").disabled = currentStep === steps.length - 1;
+  }
+
+  document.getElementById("prev-btn").addEventListener("click", function() {
+    if (currentStep > 0) { currentStep--; render(); }
+  });
+  document.getElementById("next-btn").addEventListener("click", function() {
+    if (currentStep < steps.length - 1) { currentStep++; render(); }
+  });
+  document.getElementById("reset-btn").addEventListener("click", function() {
+    currentStep = 0; render();
+  });
+
+  document.addEventListener("keydown", function(e) {
+    if (e.key === "ArrowLeft" && currentStep > 0) { currentStep--; render(); }
+    if (e.key === "ArrowRight" && currentStep < steps.length - 1) { currentStep++; render(); }
+  });
+
+  render();
+})();
+</script>
+
+</body>
+</html>
