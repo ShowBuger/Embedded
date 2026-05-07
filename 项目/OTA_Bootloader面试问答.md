@@ -482,3 +482,24 @@ static uint32_t crc32_update_byte(uint32_t crc, uint8_t byte) {
 2. CRC 算 Flash 内容时直接读地址安全吗？—— G4 Flash 映射到 0x0800xxxx 可以直接字节读，读到 ECC 错误会 BusFault。所以校验的地址范围必须是**已写过的**，不能校验未写区域。
 3. 跳转后 Bootloader 占的 16KB 能被 App 用吗？—— 不能。Bootloader 占 Flash，App 的 .text 段链接到 0x08004000 之后，编译期就固定了。SRAM 倒是可以全用（跳转后栈重置）。
 4. OTA 过程中突然掉电会怎样？—— 看时机：写参数区前掉电 = `update_pending` 未置位，下次仍跑旧固件；写参数区过程中掉电 = magic/CRC 可能坏，下次用默认值重走流程。关键点是**更新 active_part 的写操作必须放在最后一步**。
+
+
+## 执行流程
+
+```
+上电后->时钟初始化->GPIO初始化->串口初始化
+
+执行Bootloader_Init()
+
+```
+
+```
+void Bootloader_Init(void)
+{
+    OTA_Reset();
+    BootDecision();
+
+    /* 未找到有效应用 - 进入 OTA 模式，启动串口接收 */
+    HAL_UARTEx_ReceiveToIdle_IT(&huart1, uart_rx_buf, BOOTLOADER_UART_RX_BUF_LEN);
+}
+```
