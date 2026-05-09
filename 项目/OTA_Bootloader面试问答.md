@@ -493,6 +493,7 @@ static uint32_t crc32_update_byte(uint32_t crc, uint8_t byte) {
 
 ```
 
+### Bootloader_Init
 ```
 void Bootloader_Init(void)
 {
@@ -503,3 +504,183 @@ void Bootloader_Init(void)
     HAL_UARTEx_ReceiveToIdle_IT(&huart1, uart_rx_buf, BOOTLOADER_UART_RX_BUF_LEN);
 }
 ```
+
+这个函数做3件事：
+#### OTA_Reset
+```
+static void OTA_Reset(void)
+{
+    memset(&ota_session, 0, sizeof(ota_session)); //清空会话上下文
+    ota_session.state = OTA_STATE_IDLE; 
+    align_len = 0; //清空8字节对齐缓冲
+    flash_cursor = 0; //清空 Flash 写入游标
+}
+```
+相关结构体`ota_session` 会话上下文
+```
+typedef struct {
+    ota_state_t  state;
+    uint32_t     fw_size;           /* 期望的固件总字节数 */
+    uint32_t     fw_crc32;          /* 期望的固件 CRC32 */
+    uint32_t     fw_version;        /* 固件版本号 */
+    uint32_t     received_size;     /* 已接收字节数 */
+    uint16_t     expected_seq;      /* 下一个期望的帧序号 */
+    uint32_t     target_addr;       /* 目标分区起始地址 */
+    uint32_t     target_page_start; /* 目标分区起始页号 */
+    uint32_t     target_page_count; /* 目标分区页数 */
+    uint8_t      target_part;       /* 目标分区编号（0=A，1=B） */
+} ota_session_t;
+```
+会话状态机
+```
+/* OTA 会话状态机 */
+typedef enum {
+    OTA_STATE_IDLE = 0,
+    OTA_STATE_RECEIVING,
+    OTA_STATE_COMPLETE,
+} ota_state_t;
+```
+#### BootDecision
+```
+static void BootDecision(void)
+{
+    if (!Bootloader_ReadParams(&boot_params)) {
+        InitDefaultParams();
+    }
+
+    /* 若有待生效的更新，则切换激活分区 */
+    if (boot_params.update_pending) {
+        boot_params.active_part = boot_params.active_part ? 0 : 1;
+        boot_params.update_pending = 0;
+        boot_params.boot_count = 0;
+        Bootloader_WriteParams(&boot_params);
+    }
+
+    /* 回滚：启动失败次数超限，切换到另一个分区 */
+    if (boot_params.boot_count >= BOOT_MAX_RETRY) {
+        boot_params.active_part = boot_params.active_part ? 0 : 1;
+        boot_params.boot_count = 0;
+        Bootloader_WriteParams(&boot_params);
+    }
+
+    /* 尝试启动当前激活分区 */
+    uint32_t app_addr, app_size, app_crc;
+    if (boot_params.active_part == 0) {
+        app_addr = APP_A_ADDR;
+        app_size = boot_params.app_a_size;
+        app_crc  = boot_params.app_a_crc32;
+    } else {
+        app_addr = APP_B_ADDR;
+        app_size = boot_params.app_b_size;
+        app_crc  = boot_params.app_b_crc32;
+    }
+
+    if (app_size > 0 && app_size <= APP_MAX_SIZE) {
+        if (Flash_CalcCRC32_Flash(app_addr, app_size) == app_crc) {
+            boot_params.boot_count++;
+            Bootloader_WriteParams(&boot_params);
+            Bootloader_JumpToApp(app_addr);
+        }
+    }
+
+    /* 激活分区启动失败，尝试备用分区 */
+    uint8_t fallback = boot_params.active_part ? 0 : 1;
+    if (fallback == 0) {
+        app_addr = APP_A_ADDR;
+        app_size = boot_params.app_a_size;
+        app_crc  = boot_params.app_a_crc32;
+    } else {
+        app_addr = APP_B_ADDR;
+        app_size = boot_params.app_b_size;
+        app_crc  = boot_params.app_b_crc32;
+    }
+
+    if (app_size > 0 && app_size <= APP_MAX_SIZE) {
+        if (Flash_CalcCRC32_Flash(app_addr, app_size) == app_crc) {
+            boot_params.active_part = fallback;
+            boot_params.boot_count = 1;
+            Bootloader_WriteParams(&boot_params);
+            Bootloader_JumpToApp(app_addr);
+        }
+    }
+
+    /* 两个分区都无效，停留在 Bootloader OTA 模式 */
+}
+```
+1. 读 Params 区 → `Bootloader_ReadParams`，校验 `magic = 0xB007ABCD` + `param_crc32`，损坏则用默认值。
+2. 若 `update_pending == 1`：切换 `active_part`，清 `update_pending` 与 `boot_count`，写回参数区。
+3. 若 `boot_count >= BOOT_MAX_RETRY (3)`：判定新固件跑飞，**自动回滚** active 到旧分区。
+4. `boot_count++` 写回 → `Bootloader_JumpToApp(addr)`。
+5. 跳转前校验 App 向量表第 0 项（MSP）必须落在 `[0x20000000, 0x20008000)`，否则进入 OTA 等待模式。
+
+启动参数结构体
+```
+typedef struct {
+    uint32_t magic;             /* 必须等于 BOOT_PARAM_MAGIC */
+    uint8_t  active_part;       /* 0 = App-A，1 = App-B */
+    uint8_t  boot_count;        /* 每次启动 +1，App 调用 Confirm 后清零 */
+    uint8_t  update_pending;    /* 1 = 已有新固件待切换，下次启动生效 */
+    uint8_t  reserved;
+    uint32_t app_a_size;        /* App-A 固件字节数 */
+    uint32_t app_a_crc32;       /* App-A 固件 CRC32 */
+    uint32_t app_a_version;     /* App-A 版本号 */
+    uint32_t app_b_size;        /* App-B 固件字节数 */
+    uint32_t app_b_crc32;       /* App-B 固件 CRC32 */
+    uint32_t app_b_version;     /* App-B 版本号 */
+    uint32_t param_crc32;       /* 前面所有字段的 CRC32 */
+} boot_params_t;
+```
+##### Bootloader_JumpToApp
+```
+void Bootloader_JumpToApp(uint32_t app_addr)
+{
+    uint32_t app_sp = *((volatile uint32_t *)app_addr);
+
+    /* 校验栈指针：必须指向 SRAM 范围（0x20000000 - 0x20008000） */
+    if (app_sp < 0x20000000 || app_sp > 0x20008000) {
+        return;
+    }
+
+    uint32_t app_reset = *((volatile uint32_t *)(app_addr + 4));
+
+    /* 停止 UART 接收，清除 busy 状态，避免 App 初始化 UART 时冲突 */
+    HAL_UART_Abort(&huart1);
+
+    /* 停掉 TIM1（Bootloader 的 HAL tick 源）：
+     *   App 的 HAL_Init 要走到 HAL_InitTick 才会重新配置 TIM1，
+     *   在这之前若 TIM1 还在跑，产生的中断会进入 App 的 handler，
+     *   但 htim1 还没初始化（Instance=NULL），解引用直接 HardFault。*/
+    TIM1->CR1  &= ~TIM_CR1_CEN;   /* 停止计数器 */
+    TIM1->DIER  = 0;              /* 关掉所有 TIM 事件中断 */
+    TIM1->SR    = 0;              /* 清除所有状态标志 */
+
+    /* 把时钟复位到上电默认（HSI 16MHz，关 PLL）。
+     *   否则 SYSCLK 挂在 PLL 上，App 的 HAL_RCC_OscConfig 无法重配 PLL，
+     *   会返回 HAL_ERROR → App 进 Error_Handler 死循环。*/
+    HAL_RCC_DeInit();
+
+    /* 关闭全局中断 */
+    __disable_irq();
+
+    /* 关闭 SysTick（保险，HAL_RCC_DeInit 后理论已经停了） */
+    SysTick->CTRL = 0;
+    SysTick->LOAD = 0;
+    SysTick->VAL  = 0;
+
+    /* 清除所有 NVIC 中断使能位和挂起位 */
+    for (uint32_t i = 0; i < 8; i++) {
+        NVIC->ICER[i] = 0xFFFFFFFF;
+        NVIC->ICPR[i] = 0xFFFFFFFF;
+    }
+
+    /* 重定位中断向量表（先于 __set_MSP，避免栈切换后再访问 SCB） */
+    SCB->VTOR = app_addr;
+
+    /* 设置主栈指针并跳转 */
+    __set_MSP(app_sp);
+    __enable_irq();
+
+    ((void (*)(void))app_reset)();
+}
+```
+总结，关中断，清标志位和使能位，修改中断向量表
