@@ -2,7 +2,7 @@
 	基于RISC-V指令集架构的xv6教学操作系统，对其系统调用、虚拟内存、中断机制、进程管理、文件系统等核心模块进行深度扩展与优化，独立完成从内核态到用户态的全链路功能开发与性能调优。
 ## 项目内容
 
-系统调用与页表机制重构： 新增多个系统调用接口，深入修改RISC-V三级页表的遍历与映射逻辑，建立内核页表与用户页表共享的统一映射方案，消除用户空间与内核空间数据传递时的多次拷贝，简化copyin/copyout流程。
+系统调用与页表机制重构： 新增多个系统调用接口，建立内核页表与用户页表共享的统一映射方案，消除用户空间与内核空间数据传递时的多次拷贝，简化copyin/copyout流程。
 
 内存页面懒分配与写时复制（COW）： 利用缺页故障（Page Fault）机制实现sbrk的懒分配策略，页面仅在首次访问时实际分配物理帧；fork时采用写时复制，通过PTE标志位追踪页面引用状态，父子进程共享物理页直至写操作触发拷贝，显著降低fork的内存开销与延迟。
 
@@ -1142,3 +1142,524 @@ mmap:
 ---
 
 要不要我针对某一个点再深入展开？比如某个具体的代码实现细节，或者准备一个项目介绍话术？
+
+
+# 可能会问的问题
+
+## 内核页表相关
+### 你简历内核页表和用户页表的共享映射方案是不是意味着一个进程有两张表
+
+是的，在 xv6 的原始设计中，内核有一张全局共享的内核页表，所有进程进入内核态时都使用这同一张页表。每个进程有自己独立的用户页表，用于用户态运行。
+
+这样带来的一个问题是，当系统调用需要访问用户空间传进来的指针时，内核页表里没有用户地址的映射，不能直接解引用，必须通过 `copyin`/`copyout` 这类函数，手动查用户页表走一遍软件页表遍历，把用户虚拟地址翻译成物理地址，再逐页拷贝数据。这个过程效率比较低。
+
+我做的改进是给每个进程维护一张独立的内核页表，在这张内核页表中不仅包含原来的内核地址映射，还把该进程用户页表中的映射也同步进去。这样进程陷入内核后，切换到自己的内核页表，用户空间的地址在内核态也是有效的，可以直接解引用用户指针，不需要再做软件层面的页表遍历和逐页拷贝了。
+
+具体实现上，每次用户页表发生变化时（比如 `sbrk` 扩展内存、`exec` 加载新程序、`fork` 后修改映射），需要同步更新对应进程的内核页表中的用户部分映射。进程调度切换时，把 `satp` 寄存器指向当前进程的内核页表而不是全局内核页表，这样就完成了切换。
+
+### `copyin`/`copyout` 是通过walk实现的吗？
+
+是的。在 xv6 原始实现中，`copyin`/`copyout` 底层就是通过 `walkaddr` 函数来做软件页表遍历的。
+
+`walkaddr` 接收用户页表和一个用户虚拟地址，模拟 MMU 的行为，逐级查页表。RISC-V 的 Sv39 方案下是三级页表，`walkaddr` 先从页表基地址取出顶级页目录，用虚拟地址的高 9 位索引找到一级页表项，从中提取下一级页表的物理地址，再用中间 9 位索引找到二级页表项，再提取下一级，最后用低 9 位找到三级页表项，从中取出物理页帧号，加上页内偏移得到最终的物理地址。
+
+`copyin` 的大致流程是这样的：要从用户空间地址 `srcva` 拷贝 `len` 字节到内核缓冲区 `dst`。因为一段连续的用户虚拟地址在物理上可能跨多个不连续的物理页，所以它必须逐页处理。每次循环先调用 `walkaddr` 把当前虚拟地址翻译成物理地址，算出这一页内还剩多少字节可以拷贝，然后用 `memmove` 拷贝这一段，接着移动到下一页继续，直到全部拷贝完。`copyout` 方向相反，从内核拷贝到用户空间，逻辑一样。
+
+这个过程效率低的原因在于，每拷贝一个页面的数据就要做一次三级页表遍历，每次遍历涉及三次内存访问去读页表项。如果拷贝 64KB 的数据，就是 16 个页，要走 16 次 `walkaddr`，总共 48 次额外的内存访问。而且这一切都是软件在做，不能利用 MMU 的 TLB 缓存加速。
+
+这也是我做内核页表和用户页表共享映射的动机。把用户映射同步到内核页表后，内核态可以直接解引用用户指针，MMU 硬件自动完成地址翻译，而且 TLB 会缓存最近访问过的页表项，大部分情况下根本不需要真正遍历页表，一次 TLB 命中就直接得到物理地址了。整个 `copyin`/`copyout` 变成普通的 `memmove`，不需要逐页处理，不需要软件页表遍历。
+
+### 这样做内存不会很浪费吗？
+
+确实会增加内存开销，但实际上增加的量是可控的。
+
+首先分析一下多出来的到底是什么。每个进程多了一张内核页表，但这张内核页表中内核部分的映射是所有进程都一样的。我的做法是内核部分的页表页不重复分配，只有顶级页目录项是各进程独立的，顶级页目录中内核地址对应的条目直接指向全局内核页表的下级页表页，多个进程共享同一批物理页。真正需要独立分配的只有顶级页目录本身一页（4KB），以及用户地址部分的映射条目所需要的页表页。
+
+而用户部分的页表页，这些页表页本来在用户页表里就已经存在了，内核页表里只是多建了一套映射指向相同的物理页帧，页表页本身确实是多了一份，但页表页的数量和进程的虚拟地址空间使用量有关，一个普通进程可能也就多几页到十几页，每页 4KB，总共多几十 KB 的量级。
+
+而且 xv6 的进程数量本来就很少，总共也就几十个进程的规模。即使每个进程多几十 KB，总共也就多了几百 KB 到 1MB 左右，对于一个教学系统来说完全可以接受。
+
+## 懒分配和写时复制相关
+### 缺页故障机制怎么区分故障类型的
+
+在 RISC-V 架构下，CPU 触发缺页异常时会通过 `scause` 寄存器告诉内核是哪种类型的缺页，同时 `stval` 寄存器保存引发故障的虚拟地址。
+
+`scause` 的值直接区分了三种缺页类型：值为 12 是指令缺页（Instruction Page Fault），CPU 取指令时发现页表中没有对应的有效映射；值为 13 是读缺页（Load Page Fault），执行 load 指令读内存时触发；值为 15 是写缺页（Store Page Fault），执行 store 指令写内存时触发。
+
+拿到 `scause` 和 `stval` 之后，内核的缺页处理函数会进一步判断具体应该怎么处理。这个判断不仅靠 `scause`，还要结合页表项（PTE）的标志位和当前地址所在的虚拟内存区域的属性。
+
+比如触发了一个写缺页，内核先拿 `stval` 中的地址去查页表。如果 PTE 的 Valid 位为 0，说明这一页根本没有映射过物理页帧，那就可能是懒分配的情况，需要检查这个地址是否在进程通过 `sbrk` 合法扩展的堆范围内。如果在，就分配一个物理页帧建立映射；如果不在任何合法区域内，那就是非法访问，直接杀死进程。
+
+如果 PTE 的 Valid 位为 1 但 Write 位为 0，说明这一页有映射但被标记为只读。这时候要进一步判断：这个页是不是因为写时复制（COW）而被标记成只读的。我在实现中用了 PTE 的 RSW（Reserved for Software）位来标记 COW 页，如果这个位被置上了，说明这是一个 COW 页，内核就分配一个新的物理页、把原页内容拷贝过去、更新 PTE 指向新页并设置写权限，同时把原页的引用计数减一。如果 RSW 位没有置上，那就是真的写了一个只读页，属于非法操作。
+### 我执行写时复制时怎么确定从哪个页表复制
+
+不需要去找另一个进程的页表。写时复制触发的时候，要复制的内容就在当前这个物理页里，直接复制物理页的内容就行。
+
+具体过程是这样的。`fork` 的时候，父子进程的页表项指向的是同一个物理页，假设是物理页帧 100。两边的页表项都标记为只读加 COW 标记。此时物理页帧 100 里存着数据，父进程的页表项指向它，子进程的页表项也指向它。
+
+之后子进程试图写这个地址，触发写缺页。内核从子进程当前的页表项中取出物理页帧号 100，这就是要复制的源。然后分配一个新的物理页帧，比如页帧 200，把页帧 100 的 4KB 内容原样拷贝到页帧 200 中。接着更新子进程的页表项，让它指向页帧 200，恢复写权限，清除 COW 标记。页帧 100 的引用计数从 2 减到 1。
+
+## 中断和用户态协程相关
+
+### 讲一下xv6的中断处理流程
+**第一阶段：硬件自动完成**
+
+中断或异常发生的瞬间，RISC-V 硬件自动做几件事：把当前 PC 保存到 `sepc` 寄存器；把中断原因写入 `scause`；如果是缺页异常，把出错的虚拟地址写入 `stval`；把当前的特权级保存到 `sstatus` 的 SPP 位中；关闭中断（`sstatus` 的 SIE 位清零）；然后把 PC 设置为 `stvec` 寄存器中保存的地址，跳转过去执行。在用户态时 `stvec` 指向 `uservec`，这就是中断处理的入口。
+
+**第二阶段：uservec（trampoline.S 中的汇编代码）**
+
+此时 CPU 已经处于 S 模式，但页表还没切换，还是用户页表。这里有一个关键问题：所有通用寄存器里装的都是用户程序的数据，内核需要用寄存器来工作，但又不能直接覆盖用户的值。
+
+RISC-V 提供了 `sscratch` 寄存器来解决冷启动问题。在进入用户态之前，内核会把当前进程的 trapframe 页面地址放进 `sscratch`。`uservec` 的第一条指令就是 `csrrw a0, sscratch, a0`，把 `a0` 和 `sscratch` 互换，这样 `a0` 指向了 trapframe，原来 `a0` 的用户值被暂存到了 `sscratch` 里。
+
+接下来 `uservec` 把所有 31 个通用寄存器逐一保存到 trapframe 结构体的对应偏移位置。`sscratch` 里暂存的用户 `a0` 值也取出来存好。然后从 trapframe 中加载预先准备好的内核栈指针、内核页表地址、`usertrap` 函数地址和当前进程的 hartid。切换 `satp` 为内核页表，刷新 TLB，然后跳转到 `usertrap`。
+
+这段代码放在 trampoline 页中，这个页在用户页表和内核页表中都映射到同一个虚拟地址，这样切换页表前后 PC 指向的虚拟地址都是有效的，不会因为页表切换导致取指令失败。
+
+**第三阶段：usertrap（trap.c 中的 C 代码）**
+
+到这里已经在内核态、用内核页表、用内核栈了，可以正常执行 C 代码。`usertrap` 根据 `scause` 的值判断中断类型。
+
+如果 `scause` 等于 8，是系统调用（ecall 指令触发）。内核把 `sepc` 加 4（跳过 ecall 指令，让返回后执行下一条指令），打开中断，然后根据 trapframe 中保存的 `a7` 寄存器值查系统调用表，调用对应的处理函数，返回值存到 trapframe 的 `a0` 中。
+
+如果是设备中断（时钟中断、UART 中断等），调用 `devintr()` 处理。时钟中断会让当前进程让出 CPU（调用 `yield`）。
+
+如果是缺页异常（`scause` 为 13 或 15），就是前面讨论过的缺页处理，根据 PTE 状态和地址所在区域判断是懒分配、COW 还是非法访问。
+
+其他异常视为非法操作，杀死进程。
+
+处理完之后调用 `usertrapret` 准备返回用户态。
+
+**第四阶段：usertrapret（trap.c 中的 C 代码）**
+
+这个函数为返回用户态做准备工作。关闭中断，把 `stvec` 重新设为 `uservec`（因为内核执行期间 `stvec` 可能被改成了内核的中断处理入口）。在 trapframe 中保存好内核页表地址、内核栈指针、`usertrap` 的地址等信息，这些是下次中断进来时 `uservec` 需要用的。设置 `sstatus` 的 SPP 位为用户模式，设置 `sepc` 为 trapframe 中保存的用户 PC（系统调用时已经加了 4）。然后跳转到 trampoline 页中的 `userret`。
+
+**第五阶段：userret（trampoline.S 中的汇编代码）**
+
+先切换 `satp` 为用户页表，刷新 TLB。然后把 trapframe 的地址存回 `sscratch`（为下一次中断做准备）。从 trapframe 中逐一恢复所有通用寄存器的用户值。最后执行 `sret` 指令。
+
+`sret` 是硬件指令，它做的事情和进入中断时硬件的操作相反：把 `sepc` 的值赋给 PC，根据 `sstatus` 的 SPP 位切回用户模式，恢复中断使能。然后 CPU 就回到用户程序继续执行了。
+
+整个流程概括就是：硬件保存最小现场跳转 `uservec` → `uservec` 保存全部寄存器、切换到内核页表和内核栈 → `usertrap` 判断原因并处理 → `usertrapret` 准备返回 → `userret` 恢复寄存器、切回用户页表 → `sret` 返回用户态。
+
+### alarm系统调用是怎么修改回调函数的
+
+alarm 系统调用本身只是在进程的 PCB 中记录两个信息：回调间隔和回调函数地址。真正触发回调是靠时钟中断。
+
+**注册阶段**
+
+用户程序调用 `sigalarm(interval, handler)`，内核在当前进程的 `proc` 结构体中保存这两个值，同时初始化一个 tick 计数器为 0。
+
+```c
+// proc 结构体中新增的字段
+int alarm_interval;          // 每隔多少个 tick 触发一次
+uint64 alarm_handler;        // 用户态回调函数的地址
+int alarm_ticks;             // 已经过去了多少个 tick
+int alarm_handling;          // 是否正在执行回调
+struct trapframe alarm_saved; // 保存的现场
+```
+**触发阶段**
+
+每次时钟中断进入 `usertrap` 时，如果当前进程设置了 alarm，内核把 `alarm_ticks` 加 1。当 `alarm_ticks` 达到 `alarm_interval` 时，需要让进程返回用户态后去执行回调函数而不是回到原来被中断的位置。
+
+做法是把 trapframe 中的 `sepc`（返回地址）改成 `alarm_handler`。这样 `sret` 返回用户态后，PC 就指向了回调函数，进程就去执行回调了。
+
+但这里有一个关键问题：回调函数执行完之后怎么回到原来被中断的地方继续执行？如果直接改了 `sepc` 就丢失了原来的返回地址和所有寄存器状态。
+
+所以在修改 `sepc` 之前，内核先把整个 trapframe 备份一份保存到 `alarm_saved` 中。这里面包含了被中断时所有寄存器的值和原始的返回地址。
+
+c
+
+```c
+// usertrap 中的处理逻辑
+if (which_dev == 2) {  // 时钟中断
+    if (p->alarm_interval > 0) {
+        p->alarm_ticks++;
+        if (p->alarm_ticks >= p->alarm_interval 
+            && p->alarm_handling == 0) {
+            p->alarm_ticks = 0;
+            p->alarm_handling = 1;
+            // 备份整个 trapframe
+            memmove(&p->alarm_saved, p->trapframe, 
+                    sizeof(struct trapframe));
+            // 修改返回地址为回调函数
+            p->trapframe->epc = p->alarm_handler;
+        }
+    }
+}
+```
+
+**回调返回阶段**
+
+用户态的回调函数执行完后，必须调用 `sigreturn` 系统调用来恢复现场。`sigreturn` 在内核中做的事情就是把之前备份的 `alarm_saved` 整个拷贝回 trapframe，这样所有寄存器和原始返回地址全部恢复，`alarm_handling` 标志清零。然后正常的中断返回流程就会把进程带回到最初被时钟中断打断的那条指令继续执行。
+
+c
+
+```c
+uint64 sys_sigreturn(void) {
+    struct proc *p = myproc();
+    memmove(p->trapframe, &p->alarm_saved, 
+            sizeof(struct trapframe));
+    p->alarm_handling = 0;
+    return p->trapframe->a0;  // 保持 a0 不被系统调用返回值覆盖
+}
+```
+
+`alarm_handling` 这个标志位的作用是防止重入。如果回调函数执行时间比较长，超过了一个 interval，期间又来了时钟中断，没有这个标志的话内核会再次修改 `sepc` 触发回调，覆盖掉之前保存的现场，第一次回调就永远回不去了。有了这个标志，回调期间的时钟中断不会再次触发 alarm。
+
+整个流程就是：注册回调 → 时钟中断中计数到期 → 备份现场 → 篡改返回地址为回调 → 用户态执行回调 → `sigreturn` 恢复现场 → 回到原来被中断的位置。
+### 用户态协程是怎么实现的
+
+**数据结构**
+
+每个协程有一个控制块，记录它的状态和上下文：
+
+```c
+struct coroutine {
+    uint64 context[13];    // 保存 ra, sp, s0-s11 共13个寄存器
+    char stack[4096];      // 独立的栈空间
+    int state;             // UNUSED / RUNNABLE / RUNNING / FINISHED
+    void (*func)(void);    // 协程执行的函数
+};
+```
+
+为什么只保存这 13 个寄存器？因为 RISC-V 的调用约定规定 `s0-s11` 是被调用者保存的（callee-saved），`ra` 是返回地址，`sp` 是栈指针。其他寄存器如 `a0-a7`、`t0-t6` 是调用者保存的，按照 C 调用约定，在调用切换函数的时候编译器已经帮我们保存好了，不需要我们手动处理。这和 xv6 内核中 `swtch` 函数的设计思路完全一样。
+
+**切换的核心：汇编实现的 co_switch**
+
+```asm
+# a0 = 当前协程的 context 指针
+# a1 = 目标协程的 context 指针
+co_switch:
+    # 保存当前协程的寄存器
+    sd ra,  0(a0)
+    sd sp,  8(a0)
+    sd s0,  16(a0)
+    sd s1,  24(a0)
+    sd s2,  32(a0)
+    sd s3,  40(a0)
+    sd s4,  48(a0)
+    sd s5,  56(a0)
+    sd s6,  64(a0)
+    sd s7,  72(a0)
+    sd s8,  80(a0)
+    sd s9,  88(a0)
+    sd s10, 96(a0)
+    sd s11, 104(a0)
+
+    # 恢复目标协程的寄存器
+    ld ra,  0(a1)
+    ld sp,  8(a1)
+    ld s0,  16(a1)
+    ld s1,  24(a1)
+    ld s2,  32(a1)
+    ld s3,  40(a1)
+    ld s4,  48(a1)
+    ld s5,  56(a1)
+    ld s6,  64(a1)
+    ld s7,  72(a1)
+    ld s8,  80(a1)
+    ld s9,  88(a1)
+    ld s10, 96(a1)
+    ld s11, 104(a1)
+
+    ret   # 跳转到目标协程的 ra 地址
+```
+
+最后的 `ret` 指令会跳转到刚恢复的 `ra` 地址。如果目标协程之前是通过 `co_switch` 让出的，`ra` 就是它当时调用 `co_switch` 后的返回地址，执行流就无缝接回去了。如果是一个新创建的协程第一次被调度，`ra` 被初始化为协程函数的入口地址，`ret` 就会跳转过去开始执行。
+
+**创建协程**
+
+c
+
+```c
+void co_create(struct coroutine *co, void (*func)(void)) {
+    co->func = func;
+    co->state = RUNNABLE;
+    memset(co->context, 0, sizeof(co->context));
+    // ra 设为包装函数，不直接设为 func，
+    // 因为需要在 func 返回后标记协程结束
+    co->context[0] = (uint64)co_entry;
+    // sp 指向栈顶（栈向下生长，所以指向数组末尾）
+    co->context[1] = (uint64)(co->stack + 4096);
+}
+
+void co_entry(void) {
+    struct coroutine *co = current_co();
+    co->func();          // 执行协程函数
+    co->state = FINISHED; // 函数返回后标记完成
+    co_yield();           // 让出，永远不会再被调度回来
+}
+```
+
+**让出和调度**
+
+```c
+void co_yield(void) {
+    struct coroutine *cur = current_co();
+    struct coroutine *next = schedule(); // 找下一个 RUNNABLE 的协程
+    if (next != cur) {
+        cur->state = RUNNABLE;  // 当前变为可运行
+        next->state = RUNNING;  // 下一个变为运行中
+        co_switch(cur->context, next->context);
+    }
+}
+```
+
+协程主动调用 `co_yield` 让出执行权，调度器用简单的轮转找下一个可运行的协程，然后调用 `co_switch` 切换过去。这是协作式调度，协程不主动让出就会一直执行，不存在被抢占的情况。
+
+## 内核锁与并发优化相关
+
+### 为什么把磁盘块读进buffer cache需要锁
+因为 Buffer Cache 是全局共享资源，多个进程可能同时访问同一个磁盘块。
+
+最典型的场景是两个进程同时读同一个文件。进程 A 在 CPU 0 上要读磁盘块 42，进程 B 在 CPU 1 上也要读磁盘块 42。如果没有锁，可能发生这样的情况：
+
+A 查找 Buffer Cache 发现块 42 不在缓存中，准备分配一个空闲缓冲区去磁盘读取。但在 A 还没完成读取之前，B 也来查找，也发现块 42 不在缓存中，B 也去分配一个空闲缓冲区去读。结果同一个磁盘块被读了两次、占了两个缓冲区，不仅浪费内存，而且之后一个进程修改了其中一份，另一个进程看到的还是旧的，数据就不一致了。
+
+更严重的是写的场景。进程 A 正在修改缓冲区里块 42 的数据，写到一半，进程 B 也来修改同一个缓冲区，两边交替写入，最终数据就是乱的。写回磁盘后文件系统就损坏了。
+
+xv6 原始设计中 Buffer Cache 用了一把全局的 `bcache.lock` 来保护整个缓冲区链表。任何进程想要获取一个缓冲区，必须先拿到这把锁，查找或分配完之后释放。每个缓冲区自身还有一把 `sleep lock`，进程拿到缓冲区后持有这把锁直到用完释放，这样同一个磁盘块在任意时刻只有一个进程能读写它的内容。
+
+但这个全局锁在多核场景下是性能瓶颈。所有核心访问任何磁盘块都要争抢同一把锁，即使它们访问的是完全不同的磁盘块，也会互相阻塞。
+
+我做的优化就是把单一的全局锁拆成哈希桶锁。用磁盘块号做哈希映射到不同的桶，每个桶一把锁。访问块 42 的进程拿桶 3 的锁，访问块 97 的进程拿桶 7 的锁，两边互不干扰，并发度大幅提升。只有哈希到同一个桶的不同块号之间才会有锁争用，而且桶的数量可以调整，桶越多争用越少。
+
+### 哈希桶的实现
+
+好的。原始的 xv6 Buffer Cache 就是一个双向链表加一把全局锁，所有缓冲区串在一条链表上，用 LRU 策略淘汰。我的改进是把这条链表拆成多个桶。
+
+**数据结构**
+
+```c
+#define NBUCKET 13  // 质数，减少哈希冲突
+
+struct {
+    struct spinlock lock[NBUCKET];       // 每个桶一把锁
+    struct buf head[NBUCKET];            // 每个桶一个链表头
+} bcache;
+
+// 哈希函数
+int hash(uint blockno) {
+    return blockno % NBUCKET;
+}
+```
+
+选质数作为桶数量是因为磁盘块号对质数取模后分布更均匀，减少多个热点块号落到同一个桶导致的不均衡争用。
+
+**初始化**
+
+```c
+void binit(void) {
+    for (int i = 0; i < NBUCKET; i++) {
+        initlock(&bcache.lock[i], "bcache.bucket");
+        bcache.head[i].prev = &bcache.head[i];
+        bcache.head[i].next = &bcache.head[i];
+    }
+    // 把所有缓冲区初始分配到桶 0
+    for (struct buf *b = bcache.buf; 
+         b < bcache.buf + NBUF; b++) {
+        b->next = bcache.head[0].next;
+        b->prev = &bcache.head[0];
+        bcache.head[0].next->prev = b;
+        bcache.head[0].next = b;
+        initsleeplock(&b->lock, "buffer");
+    }
+}
+```
+
+**查找缓冲区（bget）**
+
+这是最复杂的部分，分三种情况：
+
+```c
+static struct buf* bget(uint dev, uint blockno) {
+    int id = hash(blockno);
+    acquire(&bcache.lock[id]);
+
+    // 第一步：在目标桶中查找是否已缓存
+    for (struct buf *b = bcache.head[id].next;
+         b != &bcache.head[id]; b = b->next) {
+        if (b->dev == dev && b->blockno == blockno) {
+            b->refcnt++;
+            release(&bcache.lock[id]);
+            acquiresleep(&b->lock);
+            return b;
+        }
+    }
+
+    // 第二步：目标桶中没找到，在本桶找空闲缓冲区
+    for (struct buf *b = bcache.head[id].next;
+         b != &bcache.head[id]; b = b->next) {
+        if (b->refcnt == 0) {
+            b->dev = dev;
+            b->blockno = blockno;
+            b->valid = 0;
+            b->refcnt = 1;
+            release(&bcache.lock[id]);
+            acquiresleep(&b->lock);
+            return b;
+        }
+    }
+
+    // 第三步：本桶没有空闲的，去其他桶偷一个
+    for (int i = 0; i < NBUCKET; i++) {
+        if (i == id) continue;
+        acquire(&bcache.lock[i]);
+        for (struct buf *b = bcache.head[i].next;
+             b != &bcache.head[i]; b = b->next) {
+            if (b->refcnt == 0) {
+                // 从原桶摘下来
+                b->next->prev = b->prev;
+                b->prev->next = b->next;
+                release(&bcache.lock[i]);
+
+                // 挂到目标桶
+                b->next = bcache.head[id].next;
+                b->prev = &bcache.head[id];
+                bcache.head[id].next->prev = b;
+                bcache.head[id].next = b;
+
+                b->dev = dev;
+                b->blockno = blockno;
+                b->valid = 0;
+                b->refcnt = 1;
+                release(&bcache.lock[id]);
+                acquiresleep(&b->lock);
+                return b;
+            }
+        }
+        release(&bcache.lock[i]);
+    }
+
+    panic("bget: no buffers");
+}
+```
+
+**第三步偷缓冲区时有一个死锁风险需要处理。** 此时持有目标桶 `id` 的锁，又要去获取其他桶 `i` 的锁。如果另一个 CPU 上的进程恰好持有桶 `i` 的锁并试图获取桶 `id` 的锁，就会死锁。解决办法是规定加锁顺序：永远按桶编号从小到大的顺序加锁。如果目标桶编号大于要偷的桶编号，就需要先释放目标桶的锁，按顺序重新加锁。或者用另一种更简单的策略：偷之前先释放目标桶的锁，获取其他桶的锁偷完缓冲区后释放，再重新获取目标桶的锁把缓冲区挂进去。但这样会引入一个窗口期，需要重新检查目标桶中是否已经被其他核心缓存了这个块号，避免重复缓存。
+
+我的实现中用的是第二种策略：
+
+```c
+// 第三步改进版：先释放目标桶锁，避免死锁
+release(&bcache.lock[id]);
+
+for (int i = 0; i < NBUCKET; i++) {
+    if (i == id) continue;
+    acquire(&bcache.lock[i]);
+    for (struct buf *b = ...) {
+        if (b->refcnt == 0) {
+            // 从桶 i 摘下
+            b->next->prev = b->prev;
+            b->prev->next = b->next;
+            release(&bcache.lock[i]);
+
+            // 重新获取目标桶锁
+            acquire(&bcache.lock[id]);
+
+            // 重新检查：可能其他核心已经缓存了这个块
+            for (struct buf *check = bcache.head[id].next;
+                 check != &bcache.head[id]; 
+                 check = check->next) {
+                if (check->dev == dev 
+                    && check->blockno == blockno) {
+                    // 已经有了，把偷来的还回去
+                    check->refcnt++;
+                    release(&bcache.lock[id]);
+                    // 把 b 挂回某个桶...
+                    acquiresleep(&check->lock);
+                    return check;
+                }
+            }
+
+            // 确认没有，挂到目标桶
+            b->next = bcache.head[id].next;
+            b->prev = &bcache.head[id];
+            bcache.head[id].next->prev = b;
+            bcache.head[id].next = b;
+            b->dev = dev;
+            b->blockno = blockno;
+            b->valid = 0;
+            b->refcnt = 1;
+            release(&bcache.lock[id]);
+            acquiresleep(&b->lock);
+            return b;
+        }
+    }
+    release(&bcache.lock[i]);
+}
+```
+
+**释放缓冲区（brelse）**
+
+```c
+void brelse(struct buf *b) {
+    releasesleep(&b->lock);
+    int id = hash(b->blockno);
+    acquire(&bcache.lock[id]);
+    b->refcnt--;
+    release(&bcache.lock[id]);
+}
+```
+
+释放时只需要拿自己桶的锁减引用计数就行，不影响其他桶。
+
+**优化效果**
+
+原来所有核心抢一把锁，现在分散到 13 个桶上。理想情况下并发度提升 13 倍。实际中不同块号的访问分布不一定均匀，但比单一全局锁好很多。xv6 的 lab 测试中锁争用次数从几十万次降到几千次。
+
+## 文件系统相关
+
+### 什么是软链接
+软链接是一个独立的文件，它有自己的 inode，它的数据块里存的是目标文件的路径字符串。
+
+当你创建一个软链接：
+
+```bash
+ln -s /home/user/test.txt link.txt
+```
+
+文件系统做的事情是分配一个新的 inode，类型标记为符号链接（`T_SYMLINK`），然后把目标路径字符串 `/home/user/test.txt` 写到这个 inode 对应的数据块中。
+
+访问 `link.txt` 时，文件系统读取它的 inode，发现类型是符号链接，就把数据块里的路径取出来，重新走一遍路径解析流程去找 `/home/user/test.txt`，最终打开的是目标文件的 inode。对用户来说感觉像是直接访问了目标文件，但底层是跳转了一次。
+
+我在 xv6 中实现 `symlink` 系统调用时大致是这样的：
+
+```c
+uint64 sys_symlink(void) {
+    char target[MAXPATH], path[MAXPATH];
+    argstr(0, target, MAXPATH);  // 目标路径
+    argstr(1, path, MAXPATH);    // 软链接自身的路径
+
+    begin_op();
+    struct inode *ip = create(path, T_SYMLINK, 0, 0);
+    // 把目标路径写进 inode 的数据块
+    writei(ip, 0, (uint64)target, 0, strlen(target));
+    iunlockput(ip);
+    end_op();
+    return 0;
+}
+```
+
+在 `open` 系统调用中需要处理软链接的跟随：
+
+```c
+// sys_open 中
+if (ip->type == T_SYMLINK && !(omode & O_NOFOLLOW)) {
+    for (int depth = 0; depth < MAX_SYMLINK_DEPTH; depth++) {
+        // 读出目标路径
+        readi(ip, 0, (uint64)target, 0, MAXPATH);
+        iunlockput(ip);
+        // 重新解析路径
+        ip = namei(target);
+        ilock(ip);
+        if (ip->type != T_SYMLINK)
+            break;
+    }
+    // 超过深度限制说明有循环链接，返回错误
+}
+```
+
+这里需要设置一个深度上限，因为软链接可以指向另一个软链接，如果 A 指向 B、B 指向 A 就形成了循环，没有深度限制就会无限循环。Linux 中这个上限是 40 层。
+
+和硬链接的核心区别在于，硬链接是在目录中多建一个目录项指向同一个 inode，两个名字完全平等，删一个另一个不受影响。软链接是创建了一个全新的 inode，它只是记录了一个路径字符串，目标文件被删了它就变成悬空链接，访问会报错。但软链接的优势是可以跨文件系统、可以指向目录，硬链接做不到这两点。
