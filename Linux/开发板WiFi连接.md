@@ -61,6 +61,7 @@ nmcli device wifi list
 
 ```bash
 nmcli device wifi connect "你的WiFi名称" password "你的WiFi密码"
+nmcli device wifi connect "TP-LINK_FFFB" password "88888888"
 ```
 
 > **关于引号：** 当 WiFi 名称或密码中不包含空格和特殊字符时，可以不加引号。但建议始终加上引号以避免出错。
