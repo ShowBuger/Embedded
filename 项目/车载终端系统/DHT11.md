@@ -4,10 +4,6 @@
 GPIO子系统：获取GPIO、设置GPIO方向、设置GPIO输出
 字符设备驱动：字符设备驱动的注册流程、私有数据
 Platform设备驱动：匹配方式、probe/release
-
-
-
-
 ## DHT11数据采集流程
 
 ```
