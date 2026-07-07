@@ -1,0 +1,52 @@
+﻿
+## I2C-Client
+i2c-client閫氬父鐢辫澶囨爲瀹炵幇
+
+
+I2C1鎺у埗鍣ㄤ篃鍙€傞厤鍣?```dts
+	i2c1: i2c@fe5a0000 {
+		compatible = "rockchip,rk3399-i2c";
+		reg = <0x0 0xfe5a0000 0x0 0x1000>;
+		clocks = <&cru CLK_I2C1>, <&cru PCLK_I2C1>;
+		clock-names = "i2c", "pclk";
+		interrupts = <GIC_SPI 47 IRQ_TYPE_LEVEL_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2c1_xfer>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+```
+
+```dts
+&i2c1 {
+	status = "okay";
+	gt9xx:gt9xx@5d {
+		compatible = "goodix,gt9xx";
+		status = "okay";
+		reg = <0x5d>;
+
+		gtp_resolution_x = <800>;
+		gtp_resolution_y = <1280>;
+		gtp_int_tarigger = <1>;
+		gtp_change_x2y = <0>;
+		gtp_overturn_x = <0>;
+		gtp_overturn_y = <0>;
+		gtp_send_cfg = <1>;
+		gtp_touch_wakeup = <1>;
+		goodix_rst_gpio = <&gpio0 RK_PB6 GPIO_ACTIVE_HIGH>;
+		goodix_irq_gpio = <&gpio3 RK_PA3 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch1_gpio>;		
+	};
+};
+```
+![[11.I2C-1783352448763-HD.png|494x456]]
+
+
+
+
+##
+
+
+纭畾璁惧鎸傚湪鍦ㄥ摢涓猧2c涓

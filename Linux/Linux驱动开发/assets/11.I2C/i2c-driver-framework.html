@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+@font-face { font-family: "NotoSC"; src: url("file:///C:/Windows/Fonts/NotoSansSC-VF.ttf") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "YaHeiLocal"; src: url("file:///C:/Windows/Fonts/msyh.ttc"); }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f8fafc; font-family: "NotoSC", "YaHeiLocal", "Microsoft YaHei", "SimHei", Arial, sans-serif; color:#0f172a; }
+  .canvas { position: relative; width: 1600px; height: 1320px; background: linear-gradient(180deg,#ffffff 0%,#f8fafc 100%); overflow: hidden; }
+  .title { position:absolute; left:48px; top:28px; font-size:42px; font-weight:800; letter-spacing:.04em; }
+  .subtitle { position:absolute; right:54px; top:45px; font-size:20px; color:#64748b; }
+  .lane { position:absolute; left:48px; width:1504px; border-radius:24px; border:2px solid; }
+  .lane-label { position:absolute; left:24px; top:50%; transform:translateY(-50%); width:150px; font-size:26px; font-weight:700; color:#334155; line-height:1.35; }
+  .app { position:absolute; width:250px; height:54px; border-radius:14px; color:#0f172a; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; box-shadow:0 8px 18px rgba(15,23,42,.08); }
+  .card { position:absolute; border-radius:20px; padding:18px; box-shadow:0 14px 28px rgba(15,23,42,.12); border:2px solid rgba(255,255,255,.65); }
+  .card-title { font-size:25px; font-weight:800; text-align:center; margin-bottom:18px; }
+  .sub { position:absolute; background:white; border-radius:12px; border:1px solid rgba(15,23,42,.08); display:flex; align-items:center; justify-content:center; font-size:21px; font-weight:650; color:#1e293b; }
+  .core-box { position:absolute; left:265px; top:430px; width:1160px; height:150px; border-radius:22px; background:#93c5fd; border:3px solid #3b82f6; box-shadow:0 14px 28px rgba(59,130,246,.20); }
+  .core-title { position:absolute; left:38px; top:22px; font-size:25px; font-weight:800; }
+  .code { position:absolute; left:60px; top:65px; white-space:pre; font-family:Consolas,"NotoSC","YaHeiLocal","Microsoft YaHei",monospace; font-size:19px; line-height:1.55; color:#0f172a; }
+  .adapter-card { width:500px; height:145px; }
+  .controller { position:absolute; width:500px; height:78px; border-radius:18px; background:#86efac; border:3px solid #22c55e; display:flex; align-items:center; justify-content:center; font-size:27px; font-weight:800; color:#064e3b; box-shadow:0 12px 22px rgba(34,197,94,.16); }
+  .device { position:absolute; width:245px; height:62px; border-radius:16px; background:#bbf7d0; border:2px solid #22c55e; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:750; color:#064e3b; }
+  .dots { position:absolute; font-size:35px; font-weight:800; color:#94a3b8; }
+  .note { position:absolute; left:70px; top:1220px; width:1460px; padding:22px 30px; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:18px; font-size:23px; color:#475569; }
+  svg { position:absolute; left:0; top:0; width:1600px; height:1320px; pointer-events:none; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="title">I2C ????</div>
+  <div class="subtitle">?? ? ???? ? I2C?? ? ????? ? ??</div>
+
+  <div class="lane" style="top:120px;height:230px;background:#fff1f2;border-color:#fecdd3"><div class="lane-label">I2C??<br>???</div></div>
+  <div class="lane" style="top:400px;height:220px;background:#eff6ff;border-color:#bfdbfe"><div class="lane-label">I2C???</div></div>
+  <div class="lane" style="top:670px;height:225px;background:#fefce8;border-color:#fde68a"><div class="lane-label">I2C???<br>???</div></div>
+  <div class="lane" style="top:945px;height:245px;background:#f0fdf4;border-color:#bbf7d0"><div class="lane-label">???</div></div>
+
+  <div style="position:absolute;left:68px;top:78px;font-size:25px;font-weight:700;color:#334155">????</div>
+  <div class="app" style="left:300px;top:70px;background:#fb923c">APP</div>
+  <div class="app" style="left:695px;top:70px;background:#fbbf24">APP</div>
+  <div class="app" style="left:1130px;top:70px;background:#60a5fa">APP</div>
+
+  <div class="card" style="left:240px;top:150px;width:350px;height:165px;background:#fb923c"><div class="card-title">I2C????1</div><div class="sub" style="left:30px;top:78px;width:135px;height:70px">i2c_client</div><div class="sub" style="left:190px;top:73px;width:130px;height:38px">/dev/xxx</div><div class="sub" style="left:190px;top:118px;width:130px;height:38px">i2c_driver</div></div>
+  <div class="card" style="left:640px;top:150px;width:350px;height:165px;background:#facc15"><div class="card-title">I2C????2</div><div class="sub" style="left:30px;top:78px;width:135px;height:70px">i2c_client</div><div class="sub" style="left:190px;top:73px;width:130px;height:38px">/dev/xxx</div><div class="sub" style="left:190px;top:118px;width:130px;height:38px">i2c_driver</div></div>
+  <div class="card" style="left:1090px;top:150px;width:350px;height:165px;background:#93c5fd"><div class="card-title">I2C????n</div><div class="sub" style="left:30px;top:78px;width:135px;height:70px">i2c_client</div><div class="sub" style="left:190px;top:73px;width:130px;height:38px">/dev/xxx</div><div class="sub" style="left:190px;top:118px;width:130px;height:38px">i2c_driver</div></div>
+  <div class="dots" style="left:1015px;top:205px">??</div>
+
+  <div class="core-box"><div class="core-title">I2C??????????</div><div class="code">int i2c_master_send(struct i2c_client *client, const char *buf, int count);   // ????
+int i2c_master_recv(struct i2c_client *client, char *buf, int count);         // ????
+int i2c_transfer(struct i2c_adapter *adap, struct i2c_msg *msgs, int num);    // ????</div></div>
+
+  <div class="card adapter-card" style="left:250px;top:710px;background:#fb923c"><div class="card-title">I2C_adapter??1</div><div class="sub" style="left:55px;top:68px;width:390px;height:38px">i2c_adapter</div><div class="sub" style="left:55px;top:113px;width:390px;height:38px">?? I2C ????</div></div>
+  <div class="card adapter-card" style="left:920px;top:710px;background:#facc15"><div class="card-title">I2C_adapter??n</div><div class="sub" style="left:55px;top:68px;width:390px;height:38px">i2c_adapter</div><div class="sub" style="left:55px;top:113px;width:390px;height:38px">I2C ??????</div></div>
+  <div class="dots" style="left:802px;top:762px">??</div>
+
+  <div class="controller" style="left:250px;top:995px">I2C???</div>
+  <div class="controller" style="left:920px;top:995px">I2C???</div>
+  <div class="device" style="left:245px;top:1110px">I2C????1</div>
+  <div class="device" style="left:555px;top:1110px">I2C????n</div>
+  <div class="device" style="left:915px;top:1110px">I2C????1</div>
+  <div class="device" style="left:1225px;top:1110px">I2C????n</div>
+  <div class="dots" style="left:505px;top:1120px">??</div>
+  <div class="dots" style="left:1175px;top:1120px">??</div>
+
+  <div class="note">????? I2C client ??????????????? I2C ?????? adapter ??????????</div>
+
+  <svg viewBox="0 0 1600 1320">
+    <defs><marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M2,2 L10,6 L2,10" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+    <g stroke="#475569" stroke-width="3" fill="none" marker-end="url(#arrow)">
+      <path d="M425 124 L425 150"/><path d="M820 124 L820 150"/><path d="M1255 124 L1255 150"/>
+      <path d="M415 315 L415 400"/><path d="M815 315 L815 400"/><path d="M1265 315 L1265 400"/>
+      <path d="M520 580 L520 670"/><path d="M1170 580 L1170 670"/>
+      <path d="M500 855 L500 945"/><path d="M1170 855 L1170 945"/>
+      <path d="M500 1073 L500 1090 L367 1090 L367 1110"/><path d="M500 1090 L677 1090 L677 1110"/>
+      <path d="M1170 1073 L1170 1090 L1037 1090 L1037 1110"/><path d="M1170 1090 L1347 1090 L1347 1110"/>
+    </g>
+  </svg>
+</div>
+</body>
+</html>

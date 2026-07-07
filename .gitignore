@@ -5,3 +5,8 @@ C、C++/nul
 .obsidian/workspace.json
 .obsidian/core-plugins.json
 .obsidian/
+.claudian_html_paths.txt
+.claudian_html_preview_paths.txt
+.claudian_render_i2c.py
+.claudian_render_i2c_professional.py
+.claudian_write_i2c_html.py

@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Linux I2C 驱动与设备层级结构</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --ink: #17202a;
+      --muted: #5e6b78;
+      --line: #d8dee7;
+      --blue: #2563eb;
+      --green: #0f8b6f;
+      --amber: #b76e00;
+      --red: #c2413d;
+      --violet: #6d4aff;
+      --code-bg: #101820;
+      --code-ink: #e7eef7;
+      --shadow: 0 12px 34px rgba(28, 39, 54, 0.08);
+      font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background:
+        linear-gradient(180deg, #f9fafb 0%, var(--bg) 44%, #eef3f7 100%);
+      color: var(--ink);
+    }
+
+    header {
+      padding: 32px 28px 20px;
+      border-bottom: 1px solid var(--line);
+      background: #ffffff;
+    }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 4vw, 44px);
+      line-height: 1.12;
+      font-weight: 760;
+      letter-spacing: 0;
+    }
+
+    .lead {
+      max-width: 900px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.75;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 24px;
+    }
+
+    .tab {
+      border: 1px solid var(--line);
+      background: #f9fbfd;
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .tab[aria-selected="true"] {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #ffffff;
+    }
+
+    main {
+      padding: 24px 28px 52px;
+    }
+
+    section[data-panel] {
+      display: none;
+    }
+
+    section[data-panel].active {
+      display: block;
+    }
+
+    .grid {
+      display: grid;
+      gap: 18px;
+    }
+
+    .hierarchy {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .layer {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr) minmax(280px, 0.85fr);
+      gap: 16px;
+      align-items: stretch;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-left: 6px solid var(--blue);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .layer:nth-child(2) {
+      border-left-color: var(--green);
+    }
+
+    .layer:nth-child(3) {
+      border-left-color: var(--amber);
+    }
+
+    .layer:nth-child(4) {
+      border-left-color: var(--violet);
+    }
+
+    .layer:nth-child(5) {
+      border-left-color: var(--red);
+    }
+
+    .layer-title {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    h2,
+    h3 {
+      letter-spacing: 0;
+    }
+
+    h2 {
+      margin: 0 0 16px;
+      font-size: 24px;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .tag {
+      width: fit-content;
+      max-width: 100%;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #edf2f7;
+      color: #344256;
+      font-size: 12px;
+      font-family: Consolas, "Courier New", monospace;
+      overflow-wrap: anywhere;
+    }
+
+    p {
+      margin: 0;
+      line-height: 1.72;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: 18px;
+      line-height: 1.75;
+    }
+
+    li + li {
+      margin-top: 4px;
+    }
+
+    code,
+    pre {
+      font-family: Consolas, "Courier New", monospace;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      overflow: auto;
+      color: var(--code-ink);
+      background: var(--code-bg);
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .flow-step {
+      position: relative;
+      min-height: 112px;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .flow-step:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: -10px;
+      width: 10px;
+      height: 2px;
+      background: #8793a2;
+    }
+
+    .flow-step strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    .flow-step span {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+    }
+
+    .box {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .box h3 {
+      margin-bottom: 10px;
+    }
+
+    .matrix {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .matrix th,
+    .matrix td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      line-height: 1.6;
+    }
+
+    .matrix th {
+      background: #eef2f6;
+      font-size: 14px;
+    }
+
+    .matrix tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .note {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border: 1px solid #b8c5d6;
+      border-radius: 8px;
+      background: #f3f7fb;
+      color: #314156;
+      line-height: 1.75;
+    }
+
+    .code-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 18px;
+    }
+
+    .caption {
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 960px) {
+      .layer,
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+
+      .flow {
+        grid-template-columns: 1fr;
+      }
+
+      .flow-step:not(:last-child)::after {
+        top: auto;
+        right: 50%;
+        bottom: -10px;
+        width: 2px;
+        height: 10px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      header,
+      main {
+        padding-left: 16px;
+        padding-right: 16px;
+      }
+
+      .matrix {
+        display: block;
+        overflow-x: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>Linux I2C 驱动与设备层级结构</h1>
+      <p class="lead">
+        I2C 驱动可以从两条线理解：设备如何被创建并匹配到驱动，数据如何从业务驱动一路传到控制器硬件。
+        下面把硬件、设备描述、内核对象、驱动注册和传输调用放在同一张代码地图里。
+      </p>
+      <nav class="tabs" aria-label="页面视图">
+        <button class="tab" type="button" aria-selected="true" data-target="hierarchy">层级结构</button>
+        <button class="tab" type="button" aria-selected="false" data-target="match">匹配与 probe</button>
+        <button class="tab" type="button" aria-selected="false" data-target="transfer">传输路径</button>
+        <button class="tab" type="button" aria-selected="false" data-target="template">代码骨架</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <section class="active" data-panel="hierarchy">
+        <h2>从硬件到驱动的对象层级</h2>
+        <div class="grid hierarchy">
+          <article class="layer">
+            <div class="layer-title">
+              <h3>1. I2C 从设备硬件</h3>
+              <span class="tag">sensor / eeprom / codec / pmic</span>
+            </div>
+            <div>
+              <p>
+                板子上的真实芯片挂在某条 I2C 总线上，有固定或可配置的 7-bit 地址。
+                它只知道 SCL、SDA、电源、中断脚、复位脚等硬件信号。
+              </p>
+            </div>
+            <pre><code>// 典型硬件信息
+bus: i2c-1
+addr: 0x68
+irq-gpio: GPIO23
+reset-gpio: GPIO24</code></pre>
+          </article>
+
+          <article class="layer">
+            <div class="layer-title">
+              <h3>2. 设备描述层</h3>
+              <span class="tag">Device Tree / ACPI / board_info</span>
+            </div>
+            <div>
+              <p>
+                内核需要先知道设备存在。嵌入式 Linux 常用设备树描述 compatible、reg、interrupts、gpios、clocks、regulators 等资源。
+                老式板级代码可用 <code>i2c_board_info</code> 静态注册。
+              </p>
+            </div>
+            <pre><code>imu@68 {
+    compatible = "vendor,my-imu";
+    reg = &lt;0x68&gt;;
+    interrupt-parent = &lt;&amp;gpio1&gt;;
+    interrupts = &lt;23 IRQ_TYPE_EDGE_RISING&gt;;
+};</code></pre>
+          </article>
+
+          <article class="layer">
+            <div class="layer-title">
+              <h3>3. I2C core 设备对象</h3>
+              <span class="tag">struct i2c_client</span>
+            </div>
+            <div>
+              <p>
+                I2C core 解析设备描述后，为每个从设备创建 <code>struct i2c_client</code>。
+                这个对象代表“某个 adapter 上某个地址的一个 I2C 设备”。
+              </p>
+            </div>
+            <pre><code>struct i2c_client {
+    unsigned short addr;
+    char name[I2C_NAME_SIZE];
+    struct i2c_adapter *adapter;
+    struct device dev;
+};</code></pre>
+          </article>
+
+          <article class="layer">
+            <div class="layer-title">
+              <h3>4. I2C 设备驱动</h3>
+              <span class="tag">struct i2c_driver</span>
+            </div>
+            <div>
+              <p>
+                业务驱动声明自己支持哪些设备，并提供 <code>probe</code>、<code>remove</code>、电源管理、读写寄存器逻辑等。
+                当 <code>i2c_client</code> 与 <code>i2c_driver</code> 匹配成功，core 调用驱动的 probe。
+              </p>
+            </div>
+            <pre><code>static struct i2c_driver my_imu_driver = {
+    .driver = {
+        .name = "my_imu",
+        .of_match_table = my_imu_of_match,
+    },
+    .probe = my_imu_probe,
+    .id_table = my_imu_id,
+};</code></pre>
+          </article>
+
+          <article class="layer">
+            <div class="layer-title">
+              <h3>5. I2C 控制器驱动</h3>
+              <span class="tag">struct i2c_adapter + i2c_algorithm</span>
+            </div>
+            <div>
+              <p>
+                控制器驱动负责操作 SoC 里的 I2C 控制器寄存器，并向 I2C core 注册 <code>i2c_adapter</code>。
+                业务驱动调用 <code>i2c_transfer</code> 时，最终会落到 adapter 的 <code>master_xfer</code>。
+              </p>
+            </div>
+            <pre><code>static const struct i2c_algorithm algo = {
+    .master_xfer = ctrl_master_xfer,
+    .functionality = ctrl_func,
+};
+
+adap-&gt;algo = &amp;algo;
+i2c_add_adapter(adap);</code></pre>
+          </article>
+        </div>
+      </section>
+
+      <section data-panel="match">
+        <h2>设备与驱动如何匹配</h2>
+        <div class="flow">
+          <div class="flow-step">
+            <strong>注册 adapter</strong>
+            <span>控制器驱动调用 <code>i2c_add_adapter</code>，系统出现 <code>i2c-0</code>、<code>i2c-1</code> 等总线。</span>
+          </div>
+          <div class="flow-step">
+            <strong>创建 client</strong>
+            <span>I2C core 从设备树、ACPI 或 board_info 创建设备对象 <code>i2c_client</code>。</span>
+          </div>
+          <div class="flow-step">
+            <strong>注册 driver</strong>
+            <span>业务驱动通过 <code>module_i2c_driver</code> 或 <code>i2c_add_driver</code> 注册。</span>
+          </div>
+          <div class="flow-step">
+            <strong>执行 match</strong>
+            <span>core 比较 <code>of_match_table</code>、<code>acpi_match_table</code>、<code>id_table</code>。</span>
+          </div>
+          <div class="flow-step">
+            <strong>调用 probe</strong>
+            <span>匹配成功后进入 <code>probe(client)</code>，驱动读取芯片 ID、申请资源并注册子系统接口。</span>
+          </div>
+        </div>
+
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>匹配来源</th>
+              <th>设备侧代码或描述</th>
+              <th>驱动侧代码</th>
+              <th>常见用途</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Device Tree</td>
+              <td><code>compatible = "vendor,my-imu";</code></td>
+              <td><code>struct of_device_id</code><br><code>.of_match_table</code></td>
+              <td>嵌入式 ARM/ARM64 平台最常见。</td>
+            </tr>
+            <tr>
+              <td>I2C ID table</td>
+              <td><code>client-&gt;name</code> 或 board_info 的 <code>type</code></td>
+              <td><code>struct i2c_device_id</code><br><code>.id_table</code></td>
+              <td>非设备树或兼容旧式注册方式。</td>
+            </tr>
+            <tr>
+              <td>ACPI</td>
+              <td>ACPI namespace 中的 HID/CID</td>
+              <td><code>struct acpi_device_id</code><br><code>.acpi_match_table</code></td>
+              <td>x86 平台、笔记本、平板设备常见。</td>
+            </tr>
+            <tr>
+              <td>模块自动加载</td>
+              <td>内核上报 modalias</td>
+              <td><code>MODULE_DEVICE_TABLE(...)</code></td>
+              <td>让 udev/depmod 根据设备信息自动加载对应 <code>.ko</code>。</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="note">
+          <strong>关键点：</strong>
+          <code>of_match_table</code>、<code>id_table</code> 参与运行时匹配；
+          <code>MODULE_DEVICE_TABLE</code> 主要把匹配表导出到模块信息里，方便模块自动加载。
+        </div>
+      </section>
+
+      <section data-panel="transfer">
+        <h2>一次 I2C 读写经过哪些代码层</h2>
+        <div class="two-col">
+          <article class="box">
+            <h3>业务驱动视角</h3>
+            <ul>
+              <li><code>probe</code> 中保存 <code>struct i2c_client *</code>。</li>
+              <li>寄存器读写常用 <code>i2c_smbus_read_byte_data</code>、<code>i2c_smbus_write_byte_data</code>。</li>
+              <li>复杂事务使用 <code>i2c_transfer</code> 和 <code>struct i2c_msg</code>。</li>
+              <li>更推荐用 <code>regmap</code> 封装寄存器访问，减少重复代码。</li>
+            </ul>
+          </article>
+          <article class="box">
+            <h3>控制器驱动视角</h3>
+            <ul>
+              <li>提供 <code>struct i2c_algorithm</code>。</li>
+              <li><code>master_xfer</code> 把 <code>i2c_msg</code> 翻译成控制器寄存器操作。</li>
+              <li>处理 START、STOP、ACK/NACK、FIFO、中断、DMA、超时等硬件细节。</li>
+              <li>通过 <code>functionality</code> 声明支持普通 I2C、SMBus 或特殊能力。</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="note">
+          <strong>调用链：</strong>
+          业务驱动 <code>i2c_smbus_* / i2c_transfer</code>
+          -> I2C core
+          -> <code>client-&gt;adapter</code>
+          -> <code>adapter-&gt;algo-&gt;master_xfer</code>
+          -> 控制器寄存器
+          -> SCL/SDA 线上真实波形。
+        </div>
+
+        <div class="code-grid" style="margin-top: 18px;">
+          <div>
+            <p class="caption">业务驱动发起一次“写寄存器地址，再读数据”的组合事务</p>
+            <pre><code>static int my_read_reg(struct i2c_client *client, u8 reg, u8 *val)
+{
+    struct i2c_msg msgs[2];
+    int ret;
+
+    msgs[0].addr = client-&gt;addr;
+    msgs[0].flags = 0;
+    msgs[0].len = 1;
+    msgs[0].buf = &amp;reg;
+
+    msgs[1].addr = client-&gt;addr;
+    msgs[1].flags = I2C_M_RD;
+    msgs[1].len = 1;
+    msgs[1].buf = val;
+
+    ret = i2c_transfer(client-&gt;adapter, msgs, 2);
+    return ret == 2 ? 0 : (ret &lt; 0 ? ret : -EIO);
+}</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section data-panel="template">
+        <h2>最小 I2C 设备驱动代码骨架</h2>
+        <div class="code-grid">
+          <div>
+            <p class="caption">设备驱动：匹配表、probe、driver 注册</p>
+            <pre><code>#include &lt;linux/i2c.h&gt;
+#include &lt;linux/module.h&gt;
+#include &lt;linux/of_device.h&gt;
+
+struct my_imu_data {
+    struct i2c_client *client;
+};
+
+static int my_imu_probe(struct i2c_client *client)
+{
+    struct my_imu_data *data;
+    int chip_id;
+
+    if (!i2c_check_functionality(client-&gt;adapter, I2C_FUNC_I2C))
+        return -EOPNOTSUPP;
+
+    data = devm_kzalloc(&amp;client-&gt;dev, sizeof(*data), GFP_KERNEL);
+    if (!data)
+        return -ENOMEM;
+
+    data-&gt;client = client;
+    i2c_set_clientdata(client, data);
+
+    chip_id = i2c_smbus_read_byte_data(client, 0x00);
+    if (chip_id &lt; 0)
+        return chip_id;
+
+    dev_info(&amp;client-&gt;dev, "chip id: 0x%02x\n", chip_id);
+    return 0;
+}
+
+static const struct of_device_id my_imu_of_match[] = {
+    { .compatible = "vendor,my-imu" },
+    { }
+};
+MODULE_DEVICE_TABLE(of, my_imu_of_match);
+
+static const struct i2c_device_id my_imu_id[] = {
+    { "my-imu" },
+    { }
+};
+MODULE_DEVICE_TABLE(i2c, my_imu_id);
+
+static struct i2c_driver my_imu_driver = {
+    .driver = {
+        .name = "my_imu",
+        .of_match_table = my_imu_of_match,
+    },
+    .probe = my_imu_probe,
+    .id_table = my_imu_id,
+};
+module_i2c_driver(my_imu_driver);
+
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Example I2C client driver");</code></pre>
+          </div>
+
+          <div>
+            <p class="caption">设备树节点：声明挂在哪条 I2C 总线、地址是多少</p>
+            <pre><code>&amp;i2c1 {
+    status = "okay";
+    clock-frequency = &lt;400000&gt;;
+
+    imu@68 {
+        compatible = "vendor,my-imu";
+        reg = &lt;0x68&gt;;
+        interrupt-parent = &lt;&amp;gpio1&gt;;
+        interrupts = &lt;23 IRQ_TYPE_EDGE_RISING&gt;;
+        reset-gpios = &lt;&amp;gpio1 24 GPIO_ACTIVE_LOW&gt;;
+    };
+};</code></pre>
+          </div>
+        </div>
+
+        <div class="note">
+          <strong>定位问题时的顺序：</strong>
+          先看设备树节点是否被解析成 <code>i2c_client</code>，再看驱动匹配表是否命中，然后看 probe 是否返回错误，
+          最后看 <code>i2c_transfer</code> 是否进入控制器驱动以及总线波形是否正常。
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const tabs = document.querySelectorAll(".tab");
+    const panels = document.querySelectorAll("[data-panel]");
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.dataset.target;
+
+        tabs.forEach((item) => {
+          item.setAttribute("aria-selected", String(item === tab));
+        });
+
+        panels.forEach((panel) => {
+          panel.classList.toggle("active", panel.dataset.panel === target);
+        });
+      });
+    });
+  </script>
+</body>
+</html>
