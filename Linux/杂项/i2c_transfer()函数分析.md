@@ -488,3 +488,19 @@ SoC I2C 控制器驱动
 ```
 
 ---
+
+## 面试回答版
+
+你可以这样说：
+
+> `i2c_transfer()` 是 I2C core 提供的通用传输入口。设备驱动先构造 `i2c_msg` 数组，每个 `msg` 描述一次读或写，包括从机地址、方向、长度和 buffer。  
+> 调用 `i2c_transfer()` 后，I2C core 会先检查 adapter 能力并对总线加锁，然后进入 `__i2c_transfer()`，最终通过 `adapter->algo->master_xfer()` 调到具体 I2C 控制器驱动。  
+> 控制器驱动的 `master_xfer()` 会解析这些 `i2c_msg`，配置控制器寄存器、启动传输，通过中断或轮询等待完成，并处理 ACK/NACK、超时、仲裁丢失等错误。  
+> 硬件控制器根据寄存器配置真正产生 SCL/SDA 上的 START、设备地址、读写位、数据、ACK 和 STOP。  
+> 如果传入多个 `i2c_msg`，比如先写寄存器地址再读数据，底层通常会生成 repeated start，从而形成一个完整 I2C 事务。成功时返回完成的 msg 数量，失败时返回负错误码。
+
+---
+
+## 更短一点
+
+> 设备驱动只构造 `i2c_msg`；`i2c_transfer()` 做总线加锁和通用调度；`__i2c_transfer()` 调用 `adapter->algo->master_xfer()`；真正的控制器驱动在 `master_xfer()` 里写寄存器、启动硬件、处理中断和错误；最后由 I2C 控制器硬件产生 SCL/SDA 时序。

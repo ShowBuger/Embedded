@@ -201,7 +201,7 @@ static int sht30_probe(struct i2c_client *client,
 
 1. Linux IIC驱动框架核心有3个对象：`i2c_adapter`、`i2c_client`、`i2c_driver`,分别表示i2c控制器、i2c从设备、i2c从设备驱动
 2. IIC控制器驱动负责注册`i2c_adapter`，本质是告诉内核，我这条IIC总线能发什么时序，怎么收发数据
-3. IIC设备驱动去则`i2c_driver`，通过`of_match_table`、`id_table`和`i2c_client`匹配，匹配成功后进入`probe()`
+3. IIC设备驱动`i2c_driver`，通过`of_match_table`、`id_table`和`i2c_client`匹配，匹配成功后进入`probe()`
 4. 进入`probe()`后，驱动通常通过`i2c_master_send()`、`i2c_master_recv()`、`i2c_transfer()`与从设备通信。
 5. 所以IIC驱动框架的本质就是：控制器提供总线能力，设备驱动基于这条总线访问具体从设备。
 ---
@@ -237,7 +237,19 @@ i2c_transfer(client->adapter, msgs, 2);
 ---
 ### IIC常见的错误码有几种
 
+| 错误码           | 含义         | 常见原因                     |
+| ------------- | ---------- | ------------------------ |
+| `-ENXIO`      | 从设备地址无响应   | 设备不存在、地址错、没上电            |
+| `-EREMOTEIO`  | 数据阶段 NACK  | 地址 ACK 了，但读写数据时被 NACK    |
+| `-ETIMEDOUT`  | 传输超时       | 控制器等不到完成中断或总线卡住          |
+| `-EAGAIN`     | 临时失败，可重试   | 常见于仲裁丢失 arbitration lost |
+| `-EIO`        | 通用 I/O 错误  | 底层传输异常但无法细分              |
+| `-EINVAL`     | 参数非法       | `msg` 数量、长度、`buffer` 不合法 |
+| `-ENOMEM`     | 内存分配失败     | 少见，通常在驱动申请 `buffer` 时出现  |
+| `-EOPNOTSUPP` | 控制器不支持某种操作 | 比如不支持对应 SMBus 功能         |
+| `-EBUSY`      | 总线忙        | `SDA/SCL` 被占用或控制器状态异常    |
 
+---
 ### I2C适配器这个结构体在哪一层
 
 ![[Linux-1783444914623.webp]]
