@@ -254,3 +254,442 @@ i2c_transfer(client->adapter, msgs, 2);
 
 ![[Linux-1783444914623.webp]]
 ## Linux基础
+
+### linux启动流程
+以RK3568这类ARM64开发板为例，Linux完整启动流程可以分成：
+
+```
+上电
+ ↓
+BootROM
+ ↓
+SPL/TPL
+ ↓
+TF-A（可选但常见）
+ ↓
+U-Boot
+ ↓
+Linux内核
+ ↓
+挂载根文件系统
+ ↓
+启动PID 1
+ ↓
+启动系统服务和应用
+```
+
+## 一、BootROM阶段
+
+设备上电或复位后，CPU从固定地址开始执行芯片内部固化的BootROM代码。
+
+BootROM主要完成：
+
+- 最基础的CPU初始化；
+- 判断启动介质，如eMMC、SD卡、SPI Flash、USB；
+- 从启动介质读取下一阶段程序；
+- 可选的安全启动校验；
+- 将SPL加载到片内SRAM；
+- 跳转执行SPL。
+
+为什么先加载到SRAM？
+
+因为这时DDR控制器还没有初始化，外部DDR暂时不能使用。
+
+```
+上电
+ ↓
+BootROM运行在片内ROM
+ ↓
+从eMMC/SD/SPI读取SPL
+ ↓
+SPL放入片内SRAM
+```
+
+BootROM通常由芯片厂商固化，用户不能修改。
+
+## 二、SPL阶段
+
+SPL全称是Secondary Program Loader，是U-Boot的精简版本。
+
+它最重要的任务是初始化DDR：
+
+```
+SPL
+ ├── 初始化时钟
+ ├── 初始化PMIC
+ ├── 初始化引脚
+ ├── 初始化DDR控制器
+ ├── 初始化启动介质
+ └── 加载后续镜像到DDR
+```
+
+DDR可用后，SPL才能把更大的U-Boot、TF-A等程序加载到DDR。
+
+在部分复杂平台上，SPL前面或内部还可能有TPL阶段。具体启动链取决于芯片和厂商实现。
+
+## 三、TF-A阶段
+
+ARM64平台常使用Trusted Firmware-A：
+
+```
+BL31：TF-A
+BL32：TEE，可选
+BL33：普通世界Bootloader，通常是U-Boot
+```
+
+TF-A主要负责：
+
+- 设置ARM异常级别；
+- 初始化安全世界相关环境；
+- 配置安全监控；
+- 提供PSCI接口；
+- 管理CPU启动、关闭、休眠；
+- 最终跳转到普通世界的U-Boot。
+
+RK3568的实际镜像经常由SPL加载包含TF-A和U-Boot的FIT镜像，不过具体打包顺序取决于厂商BSP。
+
+## 四、U-Boot阶段
+
+进入U-Boot后，DDR已经可以使用。
+
+U-Boot主要完成：
+
+1. 初始化串口、存储、网络等外设；
+2. 读取环境变量；
+3. 执行`bootcmd`；
+4. 加载Linux内核；
+5. 加载DTB；
+6. 可选地加载initramfs；
+7. 修改内存中的DTB；
+8. 设置CPU启动状态；
+9. 跳转到内核入口。
+
+典型命令：
+
+```
+load mmc 0:1 ${kernel_addr_r} Image
+load mmc 0:1 ${fdt_addr_r} rk3568-board.dtb
+
+setenv bootargs \
+"console=ttyS2,1500000 root=/dev/mmcblk0p2 rootwait rw"
+
+booti ${kernel_addr_r} - ${fdt_addr_r}
+```
+
+内存中可能是：
+
+```
+DDR
+├── Linux Image
+├── DTB
+└── initramfs（可选）
+```
+
+U-Boot可能在DTB中补充：
+
+```
+chosen {
+    bootargs = "...";
+    linux,initrd-start = <...>;
+    linux,initrd-end = <...>;
+};
+```
+
+对于ARM64，U-Boot跳转内核前设置：
+
+```
+x0 = DTB物理地址
+x1 = 0
+x2 = 0
+x3 = 0
+```
+
+然后跳转到内核入口。[Linux ARM64启动协议](https://docs.kernel.org/arch/arm64/booting.html)
+
+执行`booti`之后，串口通常会看到：
+
+```
+Starting kernel ...
+```
+
+这表示U-Boot的主要任务已经完成。
+
+## 五、Linux内核早期启动
+
+内核从入口汇编代码开始执行。
+
+ARM64大致经历：
+
+```
+内核入口
+ ↓
+检查CPU状态
+ ↓
+建立临时页表
+ ↓
+设置异常向量
+ ↓
+开启MMU
+ ↓
+进入C语言启动代码
+ ↓
+start_kernel()
+```
+
+内核还会保存U-Boot通过`x0`传入的DTB地址。
+
+### 解析设备树
+
+内核首先检查DTB头部及魔数：
+
+```
+0xd00dfeed
+```
+
+然后进行早期扫描：
+
+```
+/chosen → 读取bootargs、initrd地址
+/memory → 获取可用物理内存
+/reserved-memory → 获取保留内存
+```
+
+之后把扁平的FDT展开成：
+
+```
+struct device_node
+```
+
+组成的设备树。
+
+## 六、`start_kernel()`初始化
+
+`start_kernel()`可以理解为Linux内核的C语言主入口。
+
+它会初始化：
+
+- 内存管理；
+- 调度器；
+- 中断系统；
+- 时钟和定时器；
+- RCU；
+- VFS；
+- 工作队列；
+- 内核日志；
+- SMP多核；
+- 设备模型。
+
+简化流程：
+
+```
+start_kernel()
+ ├── setup_arch()
+ │    ├── 解析设备树
+ │    ├── 建立内存信息
+ │    └── 初始化体系结构
+ │
+ ├── 初始化内存管理
+ ├── 初始化调度器
+ ├── 初始化中断和定时器
+ ├── 初始化VFS
+ └── rest_init()
+```
+
+最后进入：
+
+```
+rest_init();
+```
+
+它会创建重要的内核线程：
+
+```
+kernel_init
+kthreadd
+```
+
+## 七、驱动初始化与设备匹配
+
+内核通过不同级别的初始化调用执行驱动初始化函数：
+
+```
+early_initcall
+core_initcall
+postcore_initcall
+arch_initcall
+subsys_initcall
+fs_initcall
+device_initcall
+late_initcall
+```
+
+驱动使用：
+
+```
+module_init(demo_init);
+```
+
+编译进内核时，最终会进入相应的initcall阶段。
+
+平台驱动注册后：
+
+```
+platform_driver_register()
+ ↓
+驱动进入platform总线
+ ↓
+platform_match()
+ ↓
+of_match_table匹配compatible
+ ↓
+调用probe()
+```
+
+设备树中的普通SoC外设通常在相关初始化阶段被创建成`platform_device`。
+
+注意：`probe()`的执行顺序不能简单地看源码文件顺序。它会受到initcall等级、依赖资源和`-EPROBE_DEFER`等因素影响。
+
+## 八、挂载根文件系统
+
+驱动初始化后，内核需要找到根文件系统。
+
+U-Boot传入的命令行可能是：
+
+```
+root=/dev/mmcblk0p2 rootwait rw
+```
+
+含义：
+
+- `root=/dev/mmcblk0p2`：根文件系统所在分区；
+- `rootwait`：等待存储设备出现；
+- `rw`：以可读写方式挂载。
+
+内核需要提前具备：
+
+- eMMC/SD控制器驱动；
+- 分区解析；
+- ext4等文件系统驱动。
+
+如果根文件系统需要的驱动被编译成模块，而又没有initramfs帮助加载模块，内核可能无法挂载根文件系统。因此关键启动驱动经常需要编译进内核。
+
+典型错误：
+
+```
+VFS: Unable to mount root fs on unknown-block(...)
+```
+
+常见原因：
+
+- `root=`写错；
+- 存储驱动没有启用；
+- 文件系统驱动没有启用；
+- 设备树配置错误；
+- 分区尚未出现又没有添加`rootwait`。
+
+## 九、initramfs与真实rootfs
+
+如果使用initramfs，流程通常是：
+
+```
+内核解包initramfs
+ ↓
+执行/init
+ ↓
+加载必要驱动
+ ↓
+寻找并挂载真实根文件系统
+ ↓
+switch_root
+```
+
+initramfs适合处理：
+
+- 加载存储驱动模块；
+- 解密磁盘；
+- RAID/LVM初始化；
+- A/B分区选择；
+- 系统恢复；
+- 挂载网络根文件系统。
+
+不使用initramfs时，内核直接根据`root=`挂载真实根文件系统。
+
+## 十、启动PID 1
+
+根文件系统挂载成功后，内核启动第一个用户空间进程。
+
+常见程序包括：
+
+```
+/sbin/init
+/lib/systemd/systemd
+/bin/busybox
+```
+
+这个进程的PID固定为：
+
+```
+PID = 1
+```
+
+如果找不到init程序，可能看到：
+
+```
+Kernel panic - not syncing:
+No working init found
+```
+
+PID 1随后负责启动：
+
+- udev/mdev；
+- 网络服务；
+- 日志服务；
+- 图形界面；
+- Qt应用；
+- 产品业务程序。
+
+如果使用systemd：
+
+```
+kernel
+ ↓
+systemd（PID 1）
+ ↓
+各种target和service
+ ↓
+用户登录/业务应用
+```
+
+## 十一、完整流程总结
+
+```
+1. 上电复位
+2. BootROM从启动介质加载SPL
+3. SPL初始化DDR并加载后续镜像
+4. TF-A配置ARM64安全状态和异常级别
+5. TF-A进入U-Boot
+6. U-Boot执行bootcmd
+7. U-Boot加载Image、DTB、initramfs
+8. U-Boot修改内存中的DTB
+9. U-Boot将DTB地址放入x0
+10. U-Boot跳转到Linux内核
+11. 内核建立页表、开启MMU
+12. start_kernel()初始化核心子系统
+13. 解析设备树并注册设备
+14. 驱动匹配，调用probe()
+15. 挂载根文件系统
+16. 启动PID 1
+17. PID 1启动系统服务和应用
+```
+
+## 面试回答版
+
+> Linux系统上电后，首先执行芯片内部的BootROM，由BootROM从启动介质加载SPL。SPL初始化DDR，并加载TF-A和U-Boot。U-Boot加载Linux Image、DTB以及可选的initramfs，对DTB补充bootargs、内存等运行时信息。ARM64平台上，U-Boot把DTB物理地址放入x0，然后跳转到内核入口。内核建立页表并开启MMU，进入`start_kernel()`初始化内存、调度、中断、VFS和设备模型，同时解析设备树、创建设备并匹配驱动。最后内核挂载根文件系统并启动PID 1，由systemd或BusyBox init继续启动系统服务和应用。
+
+## Linux的同步机制
+### 自旋锁
+### 互斥锁
+
+### 原子操作
+
+### 信号量

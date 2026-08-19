@@ -20,10 +20,10 @@ BASEPRI = 0x50  → 屏蔽优先级 ≥ 0x50 数值的中断（即低优先级�
 #define configKERNEL_INTERRUPT_PRIORITY         0xFF  // 最低优先级
 ```
 
-|宏定义|含义|
-|---|---|
-|`configMAX_SYSCALL_INTERRUPT_PRIORITY`|能调用 FreeRTOS API 的最高中断优先级|
-|`configKERNEL_INTERRUPT_PRIORITY`|内核自身（SysTick/PendSV）运行的优先级|
+| 宏定义                                    | 含义                         |
+| -------------------------------------- | -------------------------- |
+| `configMAX_SYSCALL_INTERRUPT_PRIORITY` | 能调用 FreeRTOS API 的最高中断优先级  |
+| `configKERNEL_INTERRUPT_PRIORITY`      | 内核自身（SysTick/PendSV）运行的优先级 |
 
 ---
 
@@ -83,12 +83,12 @@ taskEXIT_CRITICAL()
 
 ## BASEPRI vs PRIMASK
 
-|特性|BASEPRI|PRIMASK|
-|---|---|---|
-|屏蔽方式|屏蔽低于阈值的中断|屏蔽**所有**可屏蔽中断|
-|精细度|按优先级级别屏蔽|全部开/关|
-|FreeRTOS使用|✅ 主要机制|仅在极少数场景|
-|高优先级中断|仍可响应|全部屏蔽|
+| 特性         | BASEPRI   | PRIMASK       |
+| ---------- | --------- | ------------- |
+| 屏蔽方式       | 屏蔽低于阈值的中断 | 屏蔽**所有**可屏蔽中断 |
+| 精细度        | 按优先级级别屏蔽  | 全部开/关         |
+| FreeRTOS使用 | ✅ 主要机制    | 仅在极少数场景       |
+| 高优先级中断     | 仍可响应      | 全部屏蔽          |
 
 BASEPRI 的优势在于：**屏蔽中断的同时，仍允许高优先级（实时性要求高）的中断响应**，这是 FreeRTOS 选择它的核心原因。
 

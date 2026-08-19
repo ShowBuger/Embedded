@@ -53,7 +53,6 @@ struct key_dev{
 
 static struct key_dev keydev;
 
-
 /*延迟工作队列处理函数*/
 static void key_work_func(struct work_struct *work)
 {
@@ -77,17 +76,13 @@ static void key_work_func(struct work_struct *work)
 
 /*中断处理函数*/
 static irqreturn_t key_irq_handler(int irq, void *dev_id){
+
     struct key_dev *dev = (struct key_dev *)dev_id;
-
     cancel_delayed_work(&dev->dwork);
-
     schedule_delayed_work(&dev->dwork,msecs_to_jiffies(DEBOUNCE_MS));
 
     return IRQ_HANDLED;
-
 }
-
-
 
 static int key_probe(struct platform_device *pdev){
     
