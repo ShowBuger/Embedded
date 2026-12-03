@@ -10,3 +10,7 @@ C、C++/nul
 .claudian_render_i2c.py
 .claudian_render_i2c_professional.py
 .claudian_write_i2c_html.py
+
+# Resume files are tracked only on resume-private
+/秋招/东南大学蔡彬彬硕士简历4.2版.pdf
+/秋招/自我介绍.md
